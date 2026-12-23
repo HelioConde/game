@@ -41,6 +41,8 @@ Cada agente: analisa o estado da área, pesquisa, implementa o que se justifica 
 - O auditor não aprova com base no relatório de quem fez: ele roda e olha.
 - Modelos: raciocínio avançado para auditoria, arquitetura e bugs difíceis; intermediário para implementar e testar; rápido para documentação e tarefas repetitivas.
 
+- **Toda entrega ao dono vai com foto ou vídeo do jogo** (pedido dele).
+
 ## Prioridades
 P0 impede jogar, perde dados ou é falha grave · P1 compromete o essencial · P2 prejudica a experiência · P3 acabamento · P4 opcional.
 
