@@ -3,11 +3,11 @@
 -- som e a onda que vai e volta. Só desenha; quem decide é Dungeon.luau.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Dungeon = require(ReplicatedStorage.Shared.Dungeon)
+local Audio = require("./Audio")
 local Fx = require("./Fx")
 
 local Echo = {}
@@ -24,10 +24,6 @@ local HIDDEN = CFrame.new(0, -500, 0)
 -- Notas
 local NOTE = Vector3.new(0.55, 0.55, 0.2)
 local SPREAD, LIFT, SPIN = 0.95, 1.3, 2.4
--- Escala de cinco sons: qualquer sequência combina, então o combo vira melodia.
-local SCALE = { 1, 1.125, 1.26, 1.5, 1.68, 2 }
-local TONE = "rbxasset://sounds/volume_slider.ogg"
-local VOICES = 6
 -- Anéis
 local SIDES = 14
 local MAX_RINGS = 10
@@ -38,9 +34,8 @@ local notes: { Part } = {}
 local rings: { Ring } = {}
 local spare: { Ring } = {}
 local arcs: { [number]: { Part } } = {}
+local returned: { [number]: boolean } = {} -- ondas que já voltaram da parede
 local freeArcs: { { Part } } = {}
-local voices: { Sound } = {}
-local voice = 0
 local clock = 0
 local parts: { BasePart } = {}
 local frames: { CFrame } = {}
@@ -52,25 +47,8 @@ local function piece(size: Vector3, color: Color3): Part
 	return p
 end
 
-function Echo.start()
-	for i = 1, VOICES do
-		local s = Instance.new("Sound")
-		s.SoundId = TONE
-		s.Volume = 0.45
-		s.Parent = SoundService
-		voices[i] = s
-	end
-end
-
-local function tone(step: number, octave: number)
-	voice = voice % VOICES + 1
-	local s = voices[voice]
-	if s then
-		s.PlaybackSpeed = SCALE[math.clamp(step, 1, #SCALE)] * octave
-		s.TimePosition = 0
-		s:Play()
-	end
-end
+-- O som é de Audio; fica aqui só para quem já chama.
+function Echo.start() end
 
 -- Anel de som crescendo até o raio `r`.
 local function ring(x: number, y: number, r: number, dur: number, wide: number, color: Color3)
@@ -96,25 +74,25 @@ end
 
 -- Uma flecha deixou nota: cada uma soa mais aguda que a anterior.
 function Echo.note(count: number)
-	tone(count, 1)
+	Audio.play("tom", count)
 end
 
 -- Um golpe repetido pela floresta.
 function Echo.pulse(at: Vector3, step: number)
 	ring(at.X, at.Y, 2.4, 0.28, 0.24, TEAL)
-	tone(step, 1.5)
+	Audio.play("eco", step)
 end
 
 function Echo.chorus(at: Vector3, radius: number, order: number)
 	ring(at.X, at.Y, radius, 0.5, 0.45, GOLD)
 	ring(at.X, at.Y, radius * 0.6, 0.38, 0.3, TEAL)
-	tone((order - 1) % 5 + 1, 0.75)
+	Audio.play("coro", (order - 1) % 5 + 1)
 end
 
 -- Lia toca a corda: anel pequeno na mão, antes do especial.
 function Echo.pluck(at: Vector3)
 	ring(at.X, at.Y, 3.2, 0.35, 0.3, WHITE)
-	tone(1, 0.5)
+	Audio.play("corda_forte")
 end
 
 local function put(part: BasePart, cf: CFrame)
@@ -182,6 +160,37 @@ local function drawRings(dt: number)
 	end
 end
 
+-- A flecha é som: três riscos em pé atrás da ponta, vibrando.
+local RIBS, RIB_GAP = 3, 0.75
+local ribs: { Part } = {}
+
+local function drawArrows(d: Dungeon.Dungeon, lift: (Dungeon.Shot) -> number)
+	local used = 0
+	for _, s in d.shots do
+		if s.friendly and s.kind ~= "wave" then
+			local angle = math.atan2(s.vy, s.vx)
+			local strong = s.kind ~= "arrow"
+			local at = CFrame.new(s.x, s.y + lift(s), 1.6) * CFrame.Angles(0, 0, angle)
+			for i = 1, RIBS do
+				used += 1
+				local p = ribs[used]
+				if not p then
+					p = piece(Vector3.one, TEAL)
+					ribs[used] = p
+				end
+				local tall = (if strong then 2.2 else 1.3) * (1 - (i - 1) * 0.24)
+				tall *= 1 + math.sin(clock * 40 + i * 2) * 0.22
+				p.Size = Vector3.new(0.16, tall, 0.16)
+				p.Color = if strong then GOLD else TEAL
+				put(p, at * CFrame.new(-i * RIB_GAP, 0, 0))
+			end
+		end
+	end
+	for i = used + 1, #ribs do
+		put(ribs[i], HIDDEN)
+	end
+end
+
 local seen: { [number]: boolean } = {}
 
 local function arcOf(id: number): { Part }
@@ -202,6 +211,12 @@ local function drawWaves(d: Dungeon.Dungeon)
 	for _, s in d.shots do
 		if s.kind == "wave" then
 			seen[s.id] = true
+			if not arcs[s.id] then
+				Audio.play("onda_vai")
+			elseif s.back and not returned[s.id] then
+				returned[s.id] = true
+				Audio.play("onda_volta")
+			end
 			local dir = if s.vx < 0 then -1 else 1
 			local color = if s.back then GOLD else TEAL
 			for i, p in arcOf(s.id) do
@@ -221,18 +236,20 @@ local function drawWaves(d: Dungeon.Dungeon)
 				put(p, HIDDEN)
 			end
 			table.insert(freeArcs, set)
-			arcs[id] = nil
+			arcs[id], returned[id] = nil, nil
 		end
 	end
 end
 
-function Echo.update(d: Dungeon.Dungeon, dt: number)
+-- `lift`: quanto a flecha é desenhada acima da altura das regras (ver Game.luau).
+function Echo.update(d: Dungeon.Dungeon, dt: number, lift: (Dungeon.Shot) -> number)
 	clock += dt
 	table.clear(parts)
 	table.clear(frames)
 	drawNotes(d)
 	drawRings(dt)
 	drawWaves(d)
+	drawArrows(d, lift)
 	if #parts > 0 then
 		Workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
 	end

@@ -54,6 +54,7 @@ local function look(d)
 				t = m.t,
 				dur = m.dur,
 				move = m.move,
+				notes = m.notes,
 			})
 		end
 	end
@@ -214,6 +215,48 @@ local function decide(p, v, d)
 	end
 end
 
+-- Qual especial usar agora. Quem não sabe jogar aperta qualquer um; quem sabe olha as
+-- notas: junta várias num bando antes do Coro, cinco num só antes do Refrão, e usa a
+-- onda para juntar quem está espalhado.
+local function pickSkill(p, v, h, near)
+	local bars = math.floor(h.mana / Config.BAR)
+	if bars == 0 then
+		return 0
+	elseif random() > p.skill * 1.05 then
+		return if random() < 0.12 then random(1, bars) else 0
+	end
+	local marked, total, most, foes, low, high = 0, 0, 0, 0, 1e9, -1e9
+	for _, m in v.mobs do
+		if math.abs(m.x - h.x) < Config.NOTES.SIGHT and m.state ~= "spawn" then
+			foes += 1
+			low, high = math.min(low, m.x), math.max(high, m.x)
+			if m.notes > 0 then
+				marked += 1
+				total += m.notes
+				most = math.max(most, m.notes)
+			end
+		end
+	end
+	-- escolhe um plano (juntar barras ou gastar já) e segue até usar
+	local many = foes >= 3
+	p.goal = p.goal or (if many then random(1, 3) elseif random() < 0.6 then 1 else 3)
+	local good = {
+		most == 5 or total >= 7,
+		many and high - low > 10 and marked < foes,
+		marked >= 3 or (foes <= 2 and most == 5),
+	}
+	for level = bars, 1, -1 do
+		if good[level] and (level == p.goal or bars == 3) then
+			p.goal = nil
+			return level
+		end
+	end
+	if not many and p.goal == 2 then
+		p.goal = nil -- o bando acabou: a onda já não compensa
+	end
+	return 0
+end
+
 local function play(p, d)
 	local out, h = Dungeon.noInput(), d.hero
 	p.clock += STEP
@@ -245,29 +288,28 @@ local function play(p, d)
 			if out.x == 0 and dx ~= 0 then
 				out.x = math.sign(dx)
 			end
-			local bars = math.floor(h.mana / Config.BAR)
-			local worth = near.kind == "chefe" or p.crowd >= 2 or bars == 3
-			if bars > 0 and random() < (if p.skill > 0 and worth then 0.35 else 0.12) then
-				out.skill = random(1, bars)
-			end
+			out.skill = pickSkill(p, v, h, near)
 		end
 	end
-	-- quem sabe emenda corrida + ataque no meio do combo (crítico) de vez em quando
-	if p.crit and p.clock >= p.crit then
-		p.crit = nil
+	-- quem sabe emenda corrida + ataque no meio do combo (chute com embalo) às vezes
+	if p.slide and p.clock >= p.slide then
+		p.slide = nil
 		out.attack = true
 	elseif
 		near
 		and out.attack
+		and out.skill == 0
 		and p.skill > 0
+		and near.kind ~= "chefe"
 		and h.dashCd <= 0
 		and h.atk
 		and string.sub(h.atk, 1, 1) == "g"
-		and random() < 0.15 * p.skill
+		and math.abs(near.x - h.x) < 15
+		and random() < 0.12 * p.skill
 	then
 		out.attack, out.dash = false, true
-		out.x = if near.x > h.x then -1 else 1
-		p.crit = p.clock + math.max(0.05, 0.13 + gauss() * p.sloppy * 0.5)
+		out.x = if near.x > h.x then 1 else -1
+		p.slide = p.clock + math.max(0.05, 0.13 + gauss() * p.sloppy * 0.5)
 	end
 	for key, todo in p.plans do
 		if type(todo) == "table" and p.clock >= todo.at then

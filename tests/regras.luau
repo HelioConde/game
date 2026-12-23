@@ -38,10 +38,22 @@ local function arena(list, area, x)
 			armor = 0,
 			calm = 0,
 			thrown = 0,
+			notes = 0,
+			noteT = 0,
+			recent = {},
+			dragged = 0,
 		}
 		table.insert(d.mobs, m)
 	end
 	return d
+end
+
+-- Põe notas do Eco num monstro, como se já tivesse levado `count` golpes de 10.
+local function mark(m, count)
+	m.notes, m.noteT, m.recent = count, Config.NOTES.TIME, {}
+	for i = 1, count do
+		m.recent[i] = 10
+	end
 end
 
 -- Avança `seconds`; `act(inp, i, d)` aperta botões e `seen(evento, d)` olha o que houve.
@@ -73,12 +85,13 @@ end
 
 -- Segurar e soltar o ataque dispara o especial do nível carregado
 for want, holdFor in { 0.8, 1.2, 1.7 } do
-	local d = arena({ { "geleca", 38 } })
+	local d = arena({ { "geleca", 24 } })
 	d.hero.mana = 300
 	local cast = 0
 	go(d, 3, function(inp, i)
 		inp.attack, inp.hold = i == 1, i / 60 < holdFor
 		d.hero.inv = 1
+		mark(d.mobs[1], 1)
 	end, function(e)
 		if e.kind == "skill" then
 			cast = e.amount
@@ -138,7 +151,7 @@ do
 	assert(n.value == 1, "aperto perdido no congelamento")
 end
 
--- Pausa no impacto: só finalizador, crítico e especial, uma por golpe, nunca no chefe
+-- Pausa no impacto: só finalizador, embalo e coro, uma por golpe, nunca no chefe
 for _, kind in { "geleca", "chefe" } do
 	local d = arena({ { kind, 14 } })
 	d.mobs[1].state, d.mobs[1].dur, d.mobs[1].x = "rest", 99, 54
@@ -162,9 +175,10 @@ for _, kind in { "geleca", "chefe" } do
 	assert(if kind == "chefe" then #stops == 0 else #stops >= 1, `{kind}: {#stops} pausas`)
 end
 
--- Especial: mundo parado e nenhum dano durante a pose; só depois sai a flecha
+-- Especial: mundo parado e nenhum dano durante a pose; só depois sai o som
 for level, least in { 0.35, 0.45, 0.6 } do
 	local d = arena({ { "geleca", 8 }, { "geleca", 1 } })
+	mark(d.mobs[1], 3)
 	d.mobs[2].state, d.mobs[2].dur = "strike", 0.3 -- ia acertar no meio da pose
 	d.hero.mana = 300
 	local stopped, before, hits, after = 0, nil, 0, 0
@@ -202,43 +216,186 @@ do
 	assert(n.value == 1, "toque adiantado foi guardado")
 end
 
--- Crítico: correr no meio do combo + ataque. Duplo: correr no último golpe + ataque
-for _, case in { { "crit", 1 }, { "double", 5 }, { "", 0 } } do
-	for _, side in { 1, -1 } do
-		local d = arena({ { "chefe", 14 } })
-		d.mobs[1].state, d.mobs[1].dur = "rest", 99
-		local shots, dashed, hits, got, wait = 0, false, {}, 0, 0
-		go(d, 3, function(inp)
-			wait -= 1
-			if shots < case[2] then
-				inp.attack = true
-			elseif not dashed and (case[2] == 0 or d.hero.tick > 0) then
-				inp.dash, inp.x, dashed, wait = true, side, true, 7
-			elseif dashed and wait == 0 then
-				inp.attack = true
+-- Chute deslizante: com embalo do combo bate mais; saindo parada, normal. Fugindo,
+-- não chuta o vazio: vira e atira.
+for _, case in { { 1, 1, "d1", true }, { 0, 1, "d1", false }, { 1, -1, "g1", false } } do
+	local d = arena({ { "chefe", 14 } })
+	d.mobs[1].state, d.mobs[1].dur = "rest", 99
+	local shots, dashed, tags, boosts, wait = 0, false, {}, 0, 0
+	go(d, 3, function(inp)
+		wait -= 1
+		if shots < case[1] then
+			inp.attack = true
+		elseif not dashed and (case[1] == 0 or d.hero.tick > 0) then
+			inp.dash, inp.x, dashed, wait = true, case[2], true, 7
+		elseif dashed and wait == 0 then
+			inp.attack = true
+		end
+		d.hero.inv = 1
+	end, function(e)
+		if e.kind == "swing" then
+			shots += 1
+			tags[shots] = e.tag
+		elseif e.kind == "slide" then
+			boosts += 1
+		end
+	end)
+	assert(tags[case[1] + 1] == case[3], `esperava {case[3]}, saiu {tags[case[1] + 1]}`)
+	assert((boosts == 1) == case[4] and #tags == case[1] + 1, "embalo errado")
+end
+
+-- Notas: uma por golpe que acerta, até 5; somem sozinhas; esquiva perfeita vale 3
+do
+	local d = arena({ { "chefe", 20 } })
+	local boss = d.mobs[1]
+	boss.state, boss.dur = "rest", 99
+	local top, events = 0, 0
+	go(d, 2.5, function(inp)
+		inp.attack = true
+		top = math.max(top, boss.notes)
+	end, function(e)
+		if e.kind == "note" then
+			events += 1
+			assert(e.id == boss.id and e.amount >= 1 and e.amount <= Config.NOTES.MAX)
+		end
+	end)
+	assert(top == Config.NOTES.MAX and events > 6, `{top} notas`)
+	go(d, Config.NOTES.TIME + 1)
+	assert(boss.notes == 0, "as notas não somem")
+
+	d = arena({ { "chefe", 20 }, { "geleca", 3 } })
+	d.mobs[1].state, d.mobs[1].dur = "rest", 99
+	d.mobs[2].state, d.mobs[2].dur = "strike", 0.3
+	d.hero.state, d.hero.inv = "dash", 0.2
+	go(d, STEP)
+	assert(d.hero.tuned, "esquiva perfeita não afinou")
+	table.remove(d.mobs, 2)
+	go(d, 2, function(inp, i)
+		inp.attack = i == 80
+	end)
+	assert(d.mobs[1].notes == Config.NOTES.TUNED and not d.hero.tuned, "tiro afinado errado")
+end
+
+-- Refrão: uma repetição por nota, meio segundo depois, sem mirar, sem dar mana, sem
+-- parar a tela, sem contar para a armadura e sem gerar outras repetições
+do
+	local d = arena({ { "chefe", 20 }, { "geleca", -15 }, { "geleca", 9 } })
+	for _, m in d.mobs do
+		m.state, m.dur = "rest", 99
+	end
+	mark(d.mobs[1], 5)
+	mark(d.mobs[2], 2)
+	d.hero.mana = 100
+	local got, first, juggle = {}, nil, d.mobs[2].juggle
+	go(d, 3, function(inp, i)
+		inp.skill = if i == 1 then 1 else 0
+	end, function(e)
+		if e.kind == "echo" then
+			first = first or d.time
+			got[e.id] = (got[e.id] or 0) + 1
+			local want = 10 * Config.REFRAIN.POWER
+			assert(math.abs(e.amount - want) <= want * 0.1 + 1, `eco de {e.amount}`)
+		elseif e.kind == "freeze" then
+			assert(e.tag == "skill", "eco parou a tela")
+		end
+	end)
+	assert(got[1000] == 5 and got[1001] == 2 and got[1002] == nil, "ecos errados")
+	assert(
+		first > Config.REFRAIN.DELAY and first < Config.REFRAIN.DELAY + 0.15,
+		`1º eco em {first}s`
+	)
+	assert(d.mobs[1].notes == 0 and d.mobs[2].notes == 0 and #d.echoes == 0)
+	assert(
+		d.hero.mana < 10 and d.mobs[2].juggle == juggle,
+		"eco deu mana ou contou para a armadura"
+	)
+end
+
+-- Vai e Volta: acerta uma vez na ida e outra na volta, traz os marcados para perto,
+-- deixa uma nota e não gasta as que já existiam; chefe e armadura não são arrastados
+do
+	local d = arena({ { "geleca", 15 }, { "cogumelo", 24 }, { "chefe", 28 }, { "geleca", 20 } })
+	d.mobs[4].armor = 9
+	local hits, turned, last = {}, false, 0
+	d.hero.mana = 200
+	go(d, 1.9, function(inp, i)
+		inp.skill = if i == 1 then 2 else 0
+		d.hero.inv = 1
+		for _, m in d.mobs do
+			if m.dragged == 0 and m.state ~= "stun" then
+				m.state, m.t, m.dur = "rest", 0, 99
 			end
-			d.hero.inv = 1
+		end
+		d.mobs[3].x, d.mobs[4].x = 68, 60
+		for _, s in d.shots do
+			assert(s.kind == "wave", s.kind)
+			turned = turned or s.back
+			last = math.max(last, s.x)
+		end
+	end, function(e)
+		if e.kind == "hit" then
+			hits[e.id] = (hits[e.id] or 0) + 1
+		end
+	end)
+	assert(
+		turned and last <= 40 + 2 + Config.WAVE.REACH + 1.1 and #d.shots == 0,
+		"onda não voltou"
+	)
+	for i = 1, 4 do
+		assert(hits[999 + i] == 2, `onda acertou {hits[999 + i]} vezes o {d.mobs[i].kind}`)
+		assert(d.mobs[i].notes == 1, "nota da onda errada")
+	end
+	for i = 1, 2 do
+		local gap = d.mobs[i].x - d.hero.x
+		assert(gap > 2 and gap < 9, `{d.mobs[i].kind} parou a {gap}`)
+	end
+	assert(d.mobs[3].x > 60 and d.mobs[4].x > 55 and d.hero.mana < 10)
+end
+
+-- Coro: junto bate mais que separado; um marcado só depende das notas; gasta tudo
+do
+	local function sing(list, notes)
+		local d = arena(list)
+		for i, m in d.mobs do
+			m.state, m.dur = "rest", 99
+			mark(m, notes[i])
+		end
+		d.hero.mana = 300
+		local voices, stops = 0, 0
+		go(d, 1.5, function(inp, i)
+			inp.skill = if i == 1 then 3 else 0
 		end, function(e)
-			if e.kind == "swing" then
-				shots += 1
-				hits[shots] = e.tag
-			elseif e.kind == case[1] then
-				got += 1
+			if e.kind == "chorus" then
+				voices += 1
+				assert(e.amount == Config.CHORUS.RADIUS)
+			elseif e.kind == "freeze" and e.tag == "hit" then
+				stops += 1
 			end
 		end)
-		local want = if side > 0 then "d1" else "d2"
-		local at = case[2] + 1
-		assert(hits[at] == want, `esperava {want}, saiu {hits[at]}`)
-		if case[1] == "" then
-			assert(#hits == 1, "corrida comum deu golpe a mais")
-		else
-			assert(got == 1, `{case[1]} saiu {got} vezes`)
-			assert(
-				#hits == at + (if case[1] == "double" then 1 else 0),
-				`{case[1]}: {#hits} golpes`
-			)
+		for _, m in d.mobs do
+			assert(m.notes == 0)
 		end
+		assert(stops == 1, `{stops} pausas no coro`)
+		return 1e6 - d.mobs[1].hp, voices
 	end
+	local near = sing({ { "geleca", 10 }, { "geleca", 14 }, { "geleca", 6 } }, { 1, 1, 1 })
+	local apart = sing({ { "geleca", 10 }, { "geleca", 25 }, { "geleca", -10 } }, { 1, 1, 1 })
+	local full, one = sing({ { "chefe", 12 } }, { 5 })
+	local thin = sing({ { "chefe", 12 } }, { 1 })
+	assert(near > apart * 1.5 and one == 1, "juntar não vale a pena")
+	assert(full > thin * 4, "coro no chefe não depende das notas")
+end
+
+-- Sem nenhuma nota, Refrão e Coro não gastam mana; a onda sai do mesmo jeito
+for level = 1, 3 do
+	local d = arena({ { "geleca", 15 } })
+	d.mobs[1].state, d.mobs[1].dur = "rest", 99
+	d.hero.mana = 300
+	local n, seen = count("silent")
+	go(d, 0.2, function(inp, i)
+		inp.skill = if i == 1 then level else 0
+	end, seen)
+	assert((d.hero.mana >= 300) == (level ~= 2) and n.value == (if level == 2 then 0 else 1))
 end
 
 -- Cada monstro percebe a heroína uma vez, e só de perto ou apanhando
@@ -293,30 +450,7 @@ for _, kind in { "geleca", "cogumelo", "guaxinim", "chefe" } do
 	assert(hurts >= 6, `{kind} acertou só {hurts} vezes quem não para de pular`)
 end
 
--- Flecha perfurante atravessa a fila e acerta cada um uma vez só
-do
-	local d = arena({ { "geleca", 8 }, { "geleca", 13 }, { "cogumelo", 18 }, { "geleca", 23 } })
-	d.hero.mana = 100
-	local hits = {}
-	go(d, 1, function(inp, i)
-		inp.skill = if i == 1 then 2 else 0
-		d.hero.mana = if i == 1 then 200 else d.hero.mana
-		d.hero.inv = 1
-	end, function(e)
-		if e.kind == "hit" then
-			hits[e.id] = (hits[e.id] or 0) + 1
-		end
-	end)
-	local total = 0
-	for _, n in hits do
-		assert(n == 1, "perfurante acertou o mesmo monstro duas vezes")
-		total += 1
-	end
-	assert(total == 4, `perfurante acertou {total} de 4`)
-	assert(d.hero.mana < 10, "especial devolveu mana")
-end
-
--- Nenhuma flecha passa de 34 studs; a chuva cobre só a tela
+-- Nenhuma flecha passa de 34 studs
 do
 	local d = arena({ { "guaxinim", 38 } })
 	d.mobs[1].state, d.mobs[1].dur = "rest", 99
@@ -324,7 +458,6 @@ do
 	local n, seen = count("hit")
 	go(d, 4, function(inp, i)
 		inp.attack = i % 12 == 0
-		inp.skill = if i == 1 then 2 elseif i == 90 then 1 else 0
 		d.hero.x = 40
 	end, seen)
 	assert(n.value == 0, "acertou fora da tela")
@@ -350,8 +483,8 @@ do
 	assert(n.value == 6, `combo acertou {n.value}, esperado 6`)
 end
 
--- Chute de perto, chute deslizante indo para cima, tiro em fuga saindo de perto
-for want, case in { kick = { 1.5, 0 }, d1 = { 14, 1 }, d2 = { 6, -1 } } do
+-- Chute de perto, chute deslizante indo para cima, tiro ao fugir
+for want, case in { kick = { 1.5, 0 }, d1 = { 14, 1 }, g1 = { 6, -1 } } do
 	local d = arena({ { "geleca", case[1] } })
 	d.mobs[1].state, d.mobs[1].dur = "rest", 99
 	local first
@@ -674,7 +807,7 @@ do
 		end)
 		go(d, 3, function(inp, i)
 			d.hero.inv = 1
-			inp.skill = if i == 1 then 3 else 0
+			inp.attack = i % 9 == 0
 		end, function(e)
 			if e.kind == "kill" then
 				want += math.floor(Config.MOBS[e.tag].xp * 1.6 * case[2])

@@ -16,6 +16,8 @@ local RunService = game:GetService("RunService")
 local Loot = require(ReplicatedStorage.Shared.Loot)
 local Missions = require(ReplicatedStorage.Shared.Missions)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local Stage = require(ReplicatedStorage.Shared.Stage)
+local Metrics = require("./Metrics")
 local Rules = require("./Rules")
 local Store = require("./Store")
 
@@ -24,8 +26,10 @@ local SAVE_GAP = 10 -- a mesma chave não pode ser gravada toda hora
 local BUSY_TRIES, BUSY_WAIT = 6, 5 -- espera o servidor anterior terminar de gravar
 local RETRY = 30
 local CLOSE_LIMIT = 25 -- o Roblox dá 30 s para fechar
+local ROOMS = #Stage.rooms
 
 type Bucket = { tokens: number, at: number }
+type Run = { mission: number, at: number, room: number } -- room: a sala mais funda já avisada
 type Session = {
 	player: Player,
 	id: string, -- dono da trava; novo a cada visita, mesmo no mesmo servidor
@@ -37,12 +41,14 @@ type Session = {
 	savedAt: number,
 	loading: boolean, -- `join` ainda está cuidando da abertura
 	gone: boolean,
-	run: { mission: number, at: number }?,
+	run: Run?,
+	joined: number, -- hora em que entrou
 	runs: number,
 	drops: { Loot.Item },
 	gained: number,
 	completed: { string },
 	record: Missions.NewRecord,
+	newTitles: { string },
 	playing: number?, -- última dificuldade começada nesta visita
 	buckets: { [string]: Bucket },
 }
@@ -86,6 +92,9 @@ local function send(s: Session)
 		record = s.record,
 		records = p.missions.records,
 		challenges = p.missions,
+		titles = p.titles,
+		collection = p.collection,
+		newTitles = s.newTitles,
 	}
 	remotes[Remotes.PROFILE]:FireClient(s.player, view)
 end
@@ -128,6 +137,32 @@ local function keepSaving(s: Session)
 	end
 end
 
+---------------------------------------------------------------- medições
+
+-- Passo da primeira vez. Só com a ficha de verdade: a provisória parece nova.
+local function reach(s: Session, step: number)
+	if s.real and s.profile then
+		local before = s.profile.funnel
+		Metrics.reach(s.player, s.profile, step)
+		s.dirty = s.dirty or s.profile.funnel ~= before
+	end
+end
+
+local function minutes(s: Session): number
+	return (os.clock() - s.joined) / 60
+end
+
+-- Chegou a uma sala mais funda nesta partida.
+local function enterRoom(s: Session, run: Run, room: number)
+	while run.room < room do
+		run.room += 1
+		Metrics.room(s.player, run.mission, run.room, ROOMS)
+	end
+	if run.room >= 2 then
+		reach(s, if run.room == ROOMS then 4 else 3)
+	end
+end
+
 ------------------------------------------------------------- entrar e sair
 
 -- Uma rodada de tentativas. Devolve true se abriu, false se ainda vale tentar
@@ -167,11 +202,13 @@ local function join(player: Player)
 		loading = true,
 		gone = false,
 		run = nil,
+		joined = os.clock(),
 		runs = 0,
 		drops = {},
 		gained = 0,
 		completed = {},
 		record = { time = false, letter = false, first = false },
+		newTitles = {},
 		playing = nil,
 		buckets = {},
 	}
@@ -209,6 +246,7 @@ local function join(player: Player)
 		s.profile = Rules.newProfile()
 	end
 	send(s)
+	reach(s, 1)
 	if opened then
 		keepSaving(s)
 	end
@@ -220,6 +258,10 @@ local function leave(player: Player)
 		return
 	end
 	s.gone = true
+	if s.run then
+		Metrics.quit(player, s.run.mission, s.run.room, os.clock() - s.run.at)
+	end
+	Metrics.sessionEnd(player, minutes(s), s.runs)
 	if s.loading then
 		return -- `join` percebe e termina a limpeza
 	end
@@ -267,10 +309,12 @@ local function connect()
 		local p = s.profile
 		-- ainda carregando: a primeira missão está sempre liberada
 		s.run = if Rules.canStart(mission, if p then p.mission else 1)
-			then { mission = mission :: number, at = os.clock() }
+			then { mission = mission :: number, at = os.clock(), room = 1 }
 			else nil
 		if s.run then
 			s.playing = s.run.mission
+			Metrics.runStart(s.player, s.run.mission, p ~= nil and p.funnel < 2)
+			reach(s, if p and p.titles.wins > 0 then 6 else 2)
 		end
 	end)
 
@@ -281,10 +325,26 @@ local function connect()
 			return
 		end
 		s.run = nil -- um começo vale um fim
+		local firstWin = p.titles.wins == 0
 		local seed = random:NextInteger(1, 2147483647)
 		local elapsed = os.clock() - run.at
 		local reward, reason = Rules.finish(p, run.mission, summary, elapsed, seed)
 		if reward then
+			enterRoom(s, run, summary.area) -- as que o aparelho não avisou
+			Metrics.runEnd(
+				s.player,
+				run.mission,
+				summary.won,
+				summary.area,
+				summary.letter,
+				elapsed
+			)
+			if summary.won then
+				reach(s, 5)
+				if firstWin and s.real then
+					Metrics.first(s.player, "bau", minutes(s))
+				end
+			end
 			s.runs += 1
 			s.drops, s.gained = reward.drops, reward.xp
 			local problem: string?
@@ -292,6 +352,7 @@ local function connect()
 			if problem then
 				warn(`[Salvar] desafios de {s.player.UserId} não contaram: {problem}`)
 			end
+			s.newTitles = Rules.award(p)
 			s.dirty = true
 		else
 			warn(`[Salvar] partida de {s.player.UserId} recusada: {reason}`)
@@ -302,14 +363,44 @@ local function connect()
 	-- recusado também responde, para a tela voltar ao que vale
 	on(Remotes.CLAIM, 2, 6, function(s, id)
 		if s.profile and Rules.claim(s.profile, id) then
+			s.newTitles = Rules.award(s.profile)
+			s.dirty = true
+			Metrics.claimed(s.player, id :: string)
+		end
+		send(s)
+	end)
+
+	on(Remotes.COLLECT, 2, 6, function(s, set)
+		if s.profile and Rules.collect(s.profile, set) then
+			s.newTitles = Rules.award(s.profile)
+			s.dirty = true
+			Metrics.claimed(s.player, `conjunto {set :: string}`)
+		end
+		send(s)
+	end)
+
+	on(Remotes.TITLE, 5, 15, function(s, id)
+		if s.profile and Rules.showTitle(s.profile, id) then
 			s.dirty = true
 		end
 		send(s)
 	end)
 
+	-- só para medir: sem resposta e sem mexer no progresso
+	on(Remotes.ROOM, 1, 6, function(s, room)
+		local run = s.run
+		if run and type(room) == "number" and room == run.room + 1 and room <= ROOMS then
+			enterRoom(s, run, room)
+		end
+	end)
+
 	on(Remotes.EQUIP, 5, 15, function(s, uid)
+		local first = s.profile ~= nil and next(s.profile.bag.equipped) == nil
 		if s.profile and Rules.equip(s.profile, uid) then
 			s.dirty = true
+			if first and s.real then
+				Metrics.first(s.player, "vestir", minutes(s))
+			end
 		end
 		send(s)
 	end)

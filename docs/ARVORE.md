@@ -72,6 +72,57 @@ Fontes: dados da arqueira no estudo do dono (versão Classic) e [wiki](https://g
 
 Todos os valores são ponto de partida. O teste de equilíbrio compara as 4: nenhuma pode ser sempre a melhor.
 
+## Caminhos exclusivos (pedido do dono; versão 4)
+Exemplo dele: a Ley, que segue como invocadora **ou** lutadora. Nos dados do estudo, a árvore dela tem duas famílias separadas (magias próprias e criaturas), e o Ronan tem linha branca e linha negra. Nos arquivos não achei a regra que fecha um lado; vale a lembrança do dono.
+
+**Como fica:** até o nível 5 todo mundo usa o **tronco**. No nível 6 a pessoa escolhe **um caminho, e o outro fecha**. Para trocar, só no acampamento, refazendo a árvore inteira (grátis). Uma vez por partida, não: a escolha vale até voltar.
+
+| | **Solista** | **Regente** |
+|---|---|---|
+| Quem é | luta sozinha; ela é a arma | comanda espíritos de instrumentos |
+| Como joga | de longe, com precisão, num alvo de cada vez | mantém os espíritos em campo e se mexe o tempo todo |
+| Forte contra | chefe e inimigo resistente | grupos |
+| Fraca contra | muitos ao mesmo tempo | quem quebra os espíritos rápido |
+| 1 barra | **Flecha Afinada**: tiro preciso, mais dano quanto mais longe | **Tambor**: fica no chão, pulsa, marca e chama os monstros para ele |
+| 2 barras | **Diapasão**: finca no alvo; tudo que acerta nele ressoa | **Valsa**: os espíritos giram em volta dela |
+| 3 barras | **Solo**: todas as vozes num monstro só | **Orquestra**: tambor, flauta e sino tocam juntos por 8 segundos |
+| Combo próprio | **Nota Longa**: segurar o último tiro atravessa a tela | **Compasso**: o último tiro do combo aponta quem os espíritos atacam |
+| Passiva própria | **Ouvido Absoluto**: a primeira flecha em cada monstro deixa 2 notas | **Batuta**: espíritos duram mais e batem mais forte |
+
+**Tronco (todos têm):** Refrão, Vai e Volta, Coro, os 4 golpes de combo e as 5 passivas. Tudo com 4 ups; limite de 40 pontos. Cada pessoa vê 17 itens e completa uns 6.
+As outras ideias da versão 3 (Cânone, Contratempo, Ricochete, Redemoinho, Silêncio) voltam como transformações, abaixo.
+**Cuidado:** a arqueira concorrente invoca arqueiros. Os espíritos daqui são **instrumentos**, nunca arqueiros.
+
+## Transformações: agudo ou grave (pedido do dono; versão 5)
+Exemplo dele: seguindo o caminho de cima, a flecha vira de fogo; o de baixo, de gelo. No nosso tema, **som agudo** (em cima) e **som grave** (embaixo).
+
+- **Agudo:** rápido, cortante, muitos golpes. Quem é atingido continua tremendo e levando dano. Dourado.
+- **Grave:** pesado e lento. Empurra, derruba e deixa devagar. Azul-escuro.
+
+**Como fica com os 4 ups:** ups 1 e 2 melhoram a habilidade. **No up 3 ela se divide: a pessoa escolhe agudo ou grave, e a habilidade vira outra**, com nome, visual e efeito próprios. O outro lado fecha. O up 4 reforça a forma escolhida. Cada habilidade é uma escolha separada: dá para ter uma aguda e outra grave.
+
+| De onde vem | Habilidade | Up 3 em cima: AGUDO | Up 3 embaixo: GRAVE |
+|---|---|---|---|
+| Tronco | **Flecha** | **Flecha Aguda**: o alvo treme e leva dano por 3 s | **Flecha Grave**: pesada, deixa o alvo lento |
+| Tronco | **Refrão** | **Cânone**: repete duas vezes, em todos | **Contratempo**: junta tudo num golpe que atordoa |
+| Tronco | **Vai e Volta** | **Ricochete**: bate nas paredes e volta mais forte | **Redemoinho**: para no meio e segura todos |
+| Tronco | **Coro** | **Fanfarra**: três levas rápidas de ondas | **Silêncio**: 3 s sem ninguém atacar |
+| Solista | **Flecha Afinada**: mais dano quanto mais longe | **Agulha**: ignora armadura | **Marreta**: derruba e empurra |
+| Solista | **Diapasão**: finca no alvo; tudo que acerta nele ressoa | **Vibrato**: dano sem parar | **Pêndulo**: o alvo fica muito lento |
+| Solista | **Solo**: todas as vozes num monstro só | **Cadência**: série de golpes rápidos | **Última Nota**: um golpe enorme |
+| Regente | **Tambor**: fica no chão, marca e chama os monstros | **Caixa**: bate rápido e marca muito | **Bumbo**: bate devagar e derruba |
+| Regente | **Valsa**: os espíritos giram em volta dela | **Ciranda**: giram longe e machucam | **Roda**: giram perto e protegem a Lia |
+| Regente | **Orquestra**: tambor, flauta e sino por 8 s | **Festa**: tocam rápido e atacam sozinhos | **Réquiem**: enfraquecem todos na tela |
+
+**Quantas composições dá:** 2 caminhos, 7 itens que se dividem em 2 cada um e uma habilidade levada por barra. Duas Lias dificilmente serão iguais.
+**Custo de fazer:** são 10 itens e 20 formas, cada uma com efeito e som. Não sai de uma vez; ver a ordem abaixo.
+
+**Ordem proposta**
+1. As 3 do tronco (em protótipo) e a Flecha.
+2. As transformações do tronco: 8 formas. Testar se a pessoa sente a diferença.
+3. Caminho da Solista, depois o da Regente (os espíritos dão mais trabalho).
+4. Equilíbrio entre caminhos e formas.
+
 ## O que falta decidir ou testar
 - As passivas não podem virar obrigação: se todo mundo pega a mesma, ela está forte demais.
 - Se marcar e tocar é divertido: fazer primeiro as 3 de graça e testar antes dos ramos.

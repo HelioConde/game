@@ -45,19 +45,37 @@ Controls.stick(x: number, down: boolean) -- direcional do toque
 Controls.read(): Dungeon.Input   -- consome os apertos
 Controls.confirm(): boolean      -- apertou atacar/Enter/toque num painel; consome
 Controls.clear()
--- Hud.luau
+-- Hud.luau: tela da luta
 Hud.start()
 Hud.update(d: Dungeon.Dungeon, save: Progress.Save, dt: number)
+Hud.setVisible(on: boolean) -- false na entrada e no acampamento; com tela por cima some sozinho
+Hud.onMenu(act: () -> ()) -- botão de menu da luta (Tab, LB ou o ícone)
 Hud.callout(text: string, color: Color3?)
-Hud.damage(at: Vector3, amount: number, style: string) -- "" | "big" | "hurt" | "heal"
-Hud.panel(title: string, body: string, button: string)
-Hud.hidePanel()
+Hud.damage(at: Vector3, amount: number, style: string) -- "" | "big" | "echo" | "hurt" | "heal"
 Hud.rank(letter: string, progress: number) -- nota ao vivo (F..SS), canto superior direito
--- Wardrobe.luau: tela de equipamento/visual
+Hud.freeze(color: Color3?) -- tinge o fundo no especial; nil tira
+Hud.notice(id: number) -- "!" em cima do monstro
+Hud.hint(hint: Hint?) -- usado pelo Guide
+-- Guide.luau: dicas do primeiro minuto
+Guide.start(done: { [string]: boolean })
+Guide.update(d: Dungeon.Dungeon, input: Dungeon.Input, dt: number)
+Guide.onLearned(fn: (id: string) -> ())
+-- Telas cheias. Cada uma avisa Ui.cover, e HUD e CampBar somem por baixo. Nenhuma se
+-- fecha sozinha: quem abriu chama close(). Os tipos Info e Actions estão no arquivo.
+Entry.open(info, on) · Entry.update(dt) · Entry.close() · Entry.isOpen()
+Menu.open({ settings }, { resume, camp?, change }) · Menu.close() · Menu.isOpen()
+Gate.open(info, { play, gear, back? }) · Gate.close() · Gate.isOpen()
+Reward.open(items, info, onDone) · Reward.isOpen() -- esta fecha sozinha
+Result.open(info, on) · Result.setMissions(list) · Result.close() · Result.isOpen()
+-- CampBar.luau: barra, missões e avisos do acampamento
+CampBar.open(info, on) · CampBar.update(x, dt): string? · CampBar.say(text) · CampBar.close()
+-- Wardrobe.luau: Personagem + Inventário
 Wardrobe.start(onChange: (Outfits.Outfit) -> ())
-Wardrobe.open(bag: Loot.Bag, character: string)
+Wardrobe.open(bag: Loot.Bag, character: string, save: Progress.Save?)
+Wardrobe.framing(): (number, number, number) -- para CameraRig.portrait(true, ...)
 Wardrobe.close()
 Wardrobe.isOpen(): boolean
+-- Ui.luau: estilo e peças de tela · Stick.luau: direcional do toque · Numbers.luau: números de dano
 ```
 `Game.luau` e `Fx.luau` são do coordenador e juntam tudo.
 

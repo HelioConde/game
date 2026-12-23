@@ -90,7 +90,32 @@ local function stored(id)
 	return db[`u_{id}`] and serde.decode("json", db[`u_{id}`])
 end
 
+local function same(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return a == b
+	end
+	for k, v in a do
+		if not same(v, b[k]) then
+			return false
+		end
+	end
+	for k in b do
+		if a[k] == nil then
+			return false
+		end
+	end
+	return true
+end
+
 local guid, quiet = 0, true
+local sent, meterDown, warnings = {}, false, 0 -- medições
+local function meter(kind)
+	return function(_, player, ...)
+		assert(not studio, "mediu no Studio")
+		assert(not meterDown, "AnalyticsService fora do ar")
+		table.insert(sent, { kind = kind, id = player.UserId, ... })
+	end
+end
 local function newServer()
 	local remotes, players, closing = {}, {}, nil
 	local function instance(class)
@@ -141,6 +166,10 @@ local function newServer()
 				return studio
 			end,
 		},
+		AnalyticsService = {
+			LogCustomEvent = meter("evento"),
+			LogOnboardingFunnelStepEvent = meter("funil"),
+		},
 		DataStoreService = {
 			GetDataStore = function()
 				assert(not noStore, "You must publish this place to the web to access DataStore")
@@ -167,7 +196,15 @@ local function newServer()
 				return now
 			end,
 		},
+		Enum = {
+			AnalyticsCustomFieldKeys = {
+				CustomField01 = { Name = "um" },
+				CustomField02 = { Name = "dois" },
+				CustomField03 = { Name = "tres" },
+			},
+		},
 		warn = function(...)
+			warnings += 1
 			if not quiet then
 				print(...)
 			end
@@ -242,12 +279,15 @@ local function newServer()
 end
 
 local START, END, EQUIP, LOOK = "InicioPartida", "FimPartida", "Equipar", "Visual"
-local CLAIM = "Receber"
+local CLAIM, COLLECT, TITLE, ROOM = "Receber", "ReceberConjunto", "Titulo", "Sala"
 local one = newServer()
 local Rules = one.load("server/Systems/Rules")
 local Store = one.load("server/Systems/Store")
 local Loot = one.load("shared/Loot")
 local Missions = one.load("shared/Missions")
+local Titles = one.load("shared/Titles")
+local Metrics = one.load("server/Systems/Metrics")
+local Outfits = one.load("shared/Outfits")
 local Dungeon = one.load("shared/Dungeon")
 local Config = one.load("shared/Config")
 local Progress = one.load("shared/Progress")
@@ -344,18 +384,110 @@ local function kept(new)
 end
 do
 	local new = Rules.migrate(serde.decode("json", V1))
-	assert(new and new.version == 2)
+	assert(new and new.version == Rules.VERSION)
 	kept(new)
 	assert(new.missions.records["1"].letter == "S" and new.missions.records["3"].letter == "C")
 	assert(new.missions.records["1"].time == nil and next(new.missions.claimed) == nil)
 	-- desafio estragado se conserta sozinho; o resto da ficha fica
 	for _, bad in { NAN, "x", {}, { ready = { vencer = 1e9 }, records = 3 }, function() end } do
 		local p = serde.decode("json", V1)
-		p.version, p.missions = 2, bad
+		p.version, p.missions = Rules.VERSION, bad
 		local fixed = Rules.migrate(p)
 		assert(fixed and #Missions.active(fixed.missions, 1) == 3)
 		kept(fixed)
 	end
+end
+
+-- Ficha da versão 2: também abre sem perder nada, e ganha o que já merecia
+local function v2()
+	local p = serde.decode("json", V1)
+	p.version = 2
+	p.missions = {
+		claimed = { vencer = true, combo40 = true },
+		ready = { esquivas5 = 3 },
+		progress = { cogumelos40 = 22, r_chefe2 = 1 },
+		tries = { notaB = 2 },
+		turn = 4,
+		records = {
+			["1"] = { time = 131.5, letter = "S" },
+			["2"] = { time = 160, letter = "B" },
+			["3"] = { letter = "C" },
+		},
+	}
+	return p
+end
+do
+	local new = Rules.migrate(v2())
+	assert(new and new.version == 3)
+	kept(new)
+	for name, value in v2().missions do
+		assert(same(value, new.missions[name]), `a migração perdeu {name}`)
+	end
+	assert(
+		new.missions.claimed.vencer and new.missions.ready.esquivas5 == 3 and new.missions.turn == 4
+	)
+	assert(new.missions.progress.cogumelos40 == 22 and new.missions.tries.notaB == 2)
+	assert(new.missions.records["1"].time == 131.5)
+	-- títulos e coleção saem do que já existia
+	assert(
+		new.titles.wins == 3 and new.titles.owned.v1 and new.titles.owned.s1 and new.titles.owned.d3
+	)
+	assert(new.titles.shown == "v1" and new.collection.found.guardia_peito == 2)
+	assert(new.funnel == Metrics.DONE, "quem já jogava entrou no funil de novato")
+	assert(next(new.skills.ups) == nil and #new.skills.loadouts == 0 and new.skills.using == 1)
+	assert(next(new.champion) == nil)
+	-- abrir de novo não muda mais nada
+	local again = Rules.migrate(serde.decode("json", serde.encode("json", new)))
+	assert(again.titles.wins == 3 and again.missions.progress.cogumelos40 == 22)
+	kept(again)
+
+	-- campos novos estragados se consertam e não trancam a ficha
+	for _, key in { "titles", "collection", "skills", "champion", "funnel" } do
+		for _, bad in
+			{
+				NAN,
+				INF,
+				-1,
+				0.5,
+				"x",
+				true,
+				{},
+				{ { 1 } },
+				{ owned = 1, found = 1, paid = 1, ups = 1, loadouts = 1 },
+			}
+		do
+			local p = serde.decode("json", serde.encode("json", new))
+			p[key] = bad
+			local fixed = Rules.migrate(p)
+			assert(fixed, `{key} estragado trancou a ficha`)
+			kept(fixed)
+			assert(#Titles.LIST >= 1 and type(fixed.funnel) == "number" and fixed.funnel % 1 == 0)
+		end
+		local p = serde.decode("json", serde.encode("json", new))
+		p[key] = nil
+		kept(Rules.migrate(p))
+	end
+	-- o lugar da árvore guarda o que é válido e só isso
+	local p = Rules.newProfile()
+	p.skills = {
+		ups = { refrao = 4, solo = 9, x = NAN, [3] = 1, coro = 2 },
+		using = 7,
+		loadouts = { { ["1"] = "refrao", ["2"] = 5, ["9"] = "z" }, {}, {}, { ["1"] = "sobra" } },
+	}
+	p.champion = { ["1"] = { time = 90, letter = "A" }, ["2"] = { time = -1 }, x = 1 }
+	p = Rules.migrate(p)
+	assert(
+		p.skills.ups.refrao == 4
+			and p.skills.ups.coro == 2
+			and not p.skills.ups.solo
+			and not p.skills.ups.x
+	)
+	assert(
+		#p.skills.loadouts == 3
+			and p.skills.loadouts[1]["1"] == "refrao"
+			and not p.skills.loadouts[1]["2"]
+	)
+	assert(p.skills.using == 1 and p.champion["1"].letter == "A" and not p.champion["2"])
 end
 
 -- Pedido de começar e resumo: só passa o que faz sentido
@@ -491,6 +623,36 @@ do
 		assert(not Rules.claim(p, id))
 	end
 	assert(not Rules.claim(p, nil) and p.level == 2 and p.xp == 30 and Rules.migrate(p))
+end
+
+-- Peça garantida, conjunto e títulos: uma vez só, e sem mexer na garantia do baú
+do
+	local p = Rules.newProfile()
+	p.missions.ready.notaA, p.bag.pity = 2, 6
+	assert(Rules.claim(p, "notaA") and not Rules.claim(p, "notaA"))
+	local item = p.bag.items[1]
+	assert(
+		#p.bag.items == 1
+			and item.piece == "guardia_arma"
+			and item.rarity == "epico"
+			and item.level == 2
+	)
+	assert(p.bag.pity == 6 and p.collection.found.guardia_arma == 4 and Rules.equip(p, item.uid))
+	assert(not Rules.collect(p, "guardia"), "pagou conjunto incompleto")
+	for _, piece in Outfits.SETS.guardia do
+		p.collection.found[piece] = 1
+	end
+	local level, xp = p.level, p.xp
+	for _, bad in HOSTILE do
+		assert(not Rules.collect(p, bad) and not Rules.showTitle(p, bad))
+	end
+	assert(Rules.collect(p, "guardia") and (p.level > level or p.xp > xp))
+	assert(not Rules.collect(p, "guardia"), "pagou o conjunto 2 vezes")
+	local new = Rules.award(p)
+	assert(#new == 1 and new[1] == "c1" and p.titles.shown == "c1" and #Rules.award(p) == 0)
+	assert(Rules.showTitle(p, nil) and not p.titles.shown and Rules.showTitle(p, "c1"))
+	assert(not Rules.showTitle(p, "v60"), "mostrou título que não tem")
+	assert(Rules.migrate(p))
 end
 
 -- Contra partidas de verdade: um robô forte demais joga e o resultado dele tem que
@@ -701,14 +863,18 @@ end
 
 -- Quem jogava antes dos desafios entra e continua de onde parou
 do
+	table.clear(sent)
 	db.u_11 = `\{"data":{V1}}`
 	local p = one.join(11)
 	pass(1)
-	assert(p.view.status == "salvo" and p.view.version == 2 and p.view.records["2"].letter == "B")
+	assert(p.view.status == "salvo" and p.view.version == 3 and p.view.records["2"].letter == "B")
 	kept(p.view)
 	one.leave(p)
 	pass(5)
-	assert(stored(11).data.version == 2)
+	assert(stored(11).data.version == 3)
+	for _, e in sent do
+		assert(e.kind ~= "funil", "quem já jogava entrou no funil de novato")
+	end
 	kept(stored(11).data)
 end
 
@@ -717,7 +883,7 @@ do
 	local p = one.join(2)
 	pass(1)
 	local clean = serde.encode("json", stored(2).data)
-	for _, name in { START, END, CLAIM, EQUIP, LOOK } do
+	for _, name in { START, END, CLAIM, COLLECT, TITLE, ROOM, EQUIP, LOOK } do
 		for _, a in HOSTILE do
 			for _, b in HOSTILE do
 				one.send(p, name, a, b, a, b)
@@ -740,7 +906,15 @@ do
 	one.send(p, END, true, ROOMS, WIN, "SS")
 	assert(p.view.runs == 0 and p.view.level == 1 and p.view.xp == 0 and #p.view.bag.items == 0)
 	pass(70)
-	assert(serde.encode("json", stored(2).data) == clean, "mensagem hostil mudou a ficha")
+	local data = stored(2).data
+	assert(data.funnel <= 2, "mensagem hostil andou no funil")
+	data.funnel = serde.decode("json", clean).funnel
+	assert(same(data, serde.decode("json", clean)), "mensagem hostil mudou a ficha")
+	assert(
+		#data.bag.items == 0
+			and next(data.titles.owned) == nil
+			and next(data.collection.found) == nil
+	)
 
 	-- enxurrada: o limite segura
 	win(one, p, 1)
@@ -759,6 +933,110 @@ do
 	end
 	one.leave(p)
 	pass(5)
+end
+
+-- Medições: o caminho de quem joga pela primeira vez, na ordem e uma vez só
+do
+	local function of(id, kind, name)
+		local out = {}
+		for _, e in sent do
+			if e.id == id and e.kind == kind and (not name or e[1] == name) then
+				table.insert(out, e)
+			end
+		end
+		return out
+	end
+	table.clear(sent)
+	local p = one.join(12)
+	local save = one.client(p)
+	local views = {}
+	save.start(function(view)
+		table.insert(views, view)
+	end)
+	pass(1)
+	assert(#of(12, "funil") == 1 and stored(12))
+	save.runStart(1)
+	save.room(2)
+	save.room(2)
+	save.room(5) -- pulou: não vale
+	assert(#of(12, "funil") == 3 and #of(12, "evento", "sala_alcancada") == 1)
+	local got = #views
+	pass(40)
+	save.runEnd({ won = false, area = 3, kills = 20, letter = "D" })
+	assert(#views == got + 1 and of(12, "evento", "partida_fim")[1][3].dois == "derrota na sala 3")
+	save.runStart(1)
+	assert(#of(12, "funil") == 3, "perder e tentar de novo não é passo novo")
+	pass(150)
+	save.runEnd({ won = true, area = ROOMS, kills = WIN, letter = "A" }, runOf(1, "?", 140))
+	local view = views[#views]
+	assert(#of(12, "funil") == 5 and #of(12, "evento", "chegou_no_chefe") == 1)
+	assert(#of(12, "evento", "primeira_vez_bau") == 1)
+	-- a mesma vitória na tela: títulos, coleção e o que fica à mostra
+	assert(
+		table.find(view.newTitles, "v1")
+			and table.find(view.newTitles, "a1")
+			and view.titles.shown == "v1"
+	)
+	local album = save.collection()
+	assert(album.found == #view.drops or album.found >= 1)
+	assert(album.total > album.found and album.percent < 100 and #album.sets >= 2)
+	local rows = save.titles()
+	assert(rows[1].owned and rows[1].shown and rows[2].progress == 1 and rows[2].goal == 5)
+	save.setTitle("a1")
+	assert(views[#views].titles.shown == "a1")
+	save.setTitle("v60")
+	assert(views[#views].titles.shown == "a1", "mostrou título que não tem")
+	save.setTitle(nil)
+	assert(views[#views].titles.shown == nil)
+	save.collect("guardia")
+	assert(views[#views].xp == view.xp, "pagou conjunto incompleto")
+	save.equip(view.drops[1].uid)
+	save.equip(view.drops[1].uid)
+	assert(#of(12, "evento", "primeira_vez_vestir") == 1)
+	save.runStart(1)
+	pass(30)
+	save.room(2)
+	one.leave(p)
+	pass(5)
+	local steps = of(12, "funil")
+	assert(#steps == Metrics.DONE)
+	for i, e in steps do
+		assert(e[1] == i and e[2] == Metrics.FUNNEL[i], "funil fora de ordem")
+	end
+	local quit = of(12, "evento", "saiu_no_meio")
+	assert(#quit == 1 and quit[1][3].dois == "sala 2" and quit[1][2] == 30)
+	assert(#of(12, "evento", "visita") == 1)
+	-- voltou outro dia: o funil não recomeça
+	p = one.join(12)
+	pass(1)
+	win(one, p, 1)
+	one.leave(p)
+	pass(5)
+	assert(#of(12, "funil") == Metrics.DONE, "o funil recomeçou")
+	-- só textos nos campos, e nunca dado da pessoa
+	for _, e in sent do
+		if e.kind == "evento" then
+			assert(type(e[1]) == "string" and #e[1] <= 50 and type(e[2]) == "number")
+			for _, value in e[3] do
+				assert(
+					type(value) == "string"
+						and #value <= 50
+						and not string.find(value, "12", 1, true)
+				)
+			end
+		end
+	end
+
+	-- medição fora do ar não atrapalha partida nem gravação, e avisa uma vez só
+	meterDown, warnings = true, 0
+	p = one.join(13)
+	pass(1)
+	win(one, p, 1)
+	one.leave(p)
+	pass(5)
+	assert(stored(13).data.mission == 2 and not stored(13).lock, "medir quebrou o salvamento")
+	assert(warnings <= 2, `avisou {warnings} vezes`)
+	meterDown = false
 end
 
 -- Trocar de servidor rápido: o segundo espera a trava; nada se perde
@@ -810,6 +1088,9 @@ do
 	assert(p.view.status == "sem salvar" and p.view.level == 1)
 	win(one, p, 1)
 	assert(p.view.runs == 1 and db.u_5 == before, "gravou sem ter carregado")
+	for _, e in sent do
+		assert(e.id ~= 5 or e.kind ~= "funil", "ficha provisória entrou no funil de novato")
+	end
 	failing = 0
 	pass(45)
 	assert(p.view.status == "salvo" and p.view.mission == 2, "não voltou a abrir a ficha")

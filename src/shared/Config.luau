@@ -3,7 +3,7 @@
 -- Tempos em segundos, distâncias em studs, velocidades em studs/s.
 
 export type Arrow = {
-	kind: string, -- "arrow" | "strong" | "pierce" | "rain"
+	kind: string, -- "arrow" | "strong"
 	speed: number,
 	reach: number, -- até onde voa: nunca acerta quem está fora da tela
 	angle: number, -- desvio em graus em relação à mira
@@ -26,8 +26,8 @@ export type Attack = {
 	arrows: { Arrow }?, -- sem flechas = golpe de perto
 	range: number, -- só golpes de perto: alcance para a frente
 	lunge: number, -- avanço durante o golpe; negativo = recuo
-	ticks: number?, -- ondas da chuva
-	inv: boolean?, -- especial: invencível, não devolve mana e fura armadura
+	ticks: number?, -- sem uso; Doll.luau ainda lê
+	inv: boolean?, -- especial: invencível enquanto dura
 }
 
 export type MobDef = {
@@ -192,7 +192,7 @@ local attacks: { [string]: Attack } = {
 		range = 0,
 		lunge = 0,
 	},
-	-- Corrida para cima do monstro + ataque: chute deslizante que joga para cima
+	-- Corrida + ataque: chute deslizante que joga para cima
 	d1 = {
 		startup = 0.05,
 		active = 0.18,
@@ -206,22 +206,6 @@ local attacks: { [string]: Attack } = {
 		range = 4.5,
 		lunge = 44,
 		heavy = true,
-	},
-	-- Corrida fugindo + ataque: vira e atira enquanto ainda desliza para longe
-	d2 = {
-		startup = 0.06,
-		active = 0.12,
-		recover = 0.18,
-		damage = 9,
-		kx = 16,
-		ky = 0,
-		stun = 0.45,
-		freeze = 0,
-		pose = "shoot",
-		next = "g1",
-		arrows = { { kind = "arrow", speed = 72, reach = 30, angle = 0, high = 0 } },
-		range = 0,
-		lunge = -34,
 	},
 	-- Agarrão: arremessa para trás quem é leve; `thrown` é em quem ele esbarra
 	grab = {
@@ -252,64 +236,51 @@ local attacks: { [string]: Attack } = {
 		lunge = 0,
 		heavy = true,
 	},
-	-- Especiais: gastam 1, 2 ou 3 barras de mana
+	-- Especiais do Eco: gastam 1, 2 ou 3 barras; os números estão em REFRAIN, WAVE e CHORUS
 	s1 = {
 		startup = 0.05,
-		active = 0.06,
-		recover = 0.3,
-		damage = 15,
-		kx = 16,
-		ky = 12,
-		stun = 0.6,
-		freeze = 0.1,
-		pose = "fan",
-		arrows = {
-			{ kind = "arrow", speed = 76, reach = 30, angle = -16, high = 0 },
-			{ kind = "arrow", speed = 76, reach = 30, angle = -8, high = 0 },
-			{ kind = "arrow", speed = 76, reach = 30, angle = 0, high = 0 },
-			{ kind = "arrow", speed = 76, reach = 30, angle = 8, high = 0 },
-			{ kind = "arrow", speed = 76, reach = 30, angle = 16, high = 0 },
-		},
+		active = 0.05,
+		recover = 0.25,
+		damage = 0,
+		kx = 0,
+		ky = 0,
+		stun = 0,
+		freeze = 0,
+		pose = "refrain",
 		range = 0,
 		lunge = 0,
 		inv = true,
 		cast = 0.35,
-		heavy = true,
 	},
 	s2 = {
 		startup = 0.08,
-		active = 0.06,
-		recover = 0.34,
-		damage = 62,
-		kx = 24,
-		ky = 20,
-		stun = 0.9,
-		freeze = 0.15,
-		pose = "pierce",
-		arrows = { { kind = "pierce", speed = 95, reach = 34, angle = 0, high = 0 } },
+		active = 0.05,
+		recover = 0.3,
+		damage = 0,
+		kx = 0,
+		ky = 0,
+		stun = 0,
+		freeze = 0,
+		pose = "wave",
 		range = 0,
-		lunge = -8,
+		lunge = 0,
 		inv = true,
 		cast = 0.45,
-		heavy = true,
 	},
 	s3 = {
 		startup = 0.1,
-		active = 0.9,
-		recover = 0.3,
-		damage = 30,
-		kx = 2,
-		ky = 8,
-		stun = 0.7,
-		freeze = 0.18,
-		pose = "rain",
-		arrows = { { kind = "rain", speed = 70, reach = 30, angle = 0, high = 0 } },
+		active = 0.05,
+		recover = 0.4,
+		damage = 0,
+		kx = 0,
+		ky = 0,
+		stun = 0,
+		freeze = 0,
+		pose = "chorus",
 		range = 0,
 		lunge = 0,
-		ticks = 6,
 		inv = true,
 		cast = 0.6,
-		heavy = true,
 	},
 }
 
@@ -443,29 +414,65 @@ return {
 	AIR_SHOTS = 3, -- tiros até pousar; o pulo duplo não dá mais
 	HOVER = 2.4, -- tempo no ar (a conta desce no chão) até os monstros irem buscar
 	NOTICE = 30, -- a esta distância o monstro percebe a heroína
-	CRIT = 1.8, -- corrida no meio do combo + ataque
-	CRIT_PAUSE = 0.12,
+	SLIDE_BONUS = 1.8, -- chute deslizante saindo do meio do combo
+	SLIDE_PAUSE = 0.12,
 	AIR_AIM = -0.7, -- inclinação do tiro no ar quando não há alvo
 	AIM = 0.46, -- mira automática leve: até uns 25 graus
 	KICK_NEAR = 1.5, -- distância além do corpo do monstro em que o tiro vira chute
-	RAIN_WIDTH = 40,
 	-- DESLIGADO: os golpes da Lia estão sendo redesenhados (regra do dono)
 	GRAB = false,
 	GRAB_NEAR = 2.5, -- distância além do corpo do monstro para agarrar
 	GRAB_TAP = 0.18, -- o ataque tem que vir até este tempo depois do toque para a frente
 	ROOT_TIME = 1, -- preso pelas raízes do chefe
 
+	-- Eco da Lia (protótipo). Tudo aqui é número para a árvore poder mudar depois.
+	NOTES = {
+		MAX = 5,
+		TIME = 6, -- cada acerto renova
+		TUNED = 3, -- notas da flecha seguinte a uma esquiva perfeita
+		SIGHT = 26, -- até onde os especiais enxergam notas
+	},
+	-- Refrão: cada nota repete um dos últimos golpes que aquele monstro levou
+	REFRAIN = { DELAY = 0.5, GAP = 0.12, POWER = 1.35, STUN = 0.25 },
+	-- Vai e Volta: onda que vai, volta e traz os marcados
+	WAVE = {
+		OUT = 40,
+		BACK = 40,
+		SPEED = 62,
+		REACH = 34,
+		TALL = 5, -- alcance para cima e para baixo
+		PULL = 5, -- a que distância dela os marcados param
+		NOTES = 1,
+		STUN = 0.5,
+	},
+	-- Coro: cada marcado solta uma onda; quem é pego por várias leva mais
+	CHORUS = {
+		RADIUS = 8,
+		DAMAGE = 60,
+		EXTRA = 0.5, -- a mais por onda de outro marcado
+		MAX_EXTRA = 3,
+		SOLO = 30, -- um marcado só: dano por nota
+		STUN = 0.9,
+		LIFT = 14,
+		PAUSE = 0.15,
+	},
+
 	-- Modo campeão: os números que ele multiplica; os golpes novos estão em Dungeon
 	CHAMPION = {
 		UNLOCK = "A", -- nota mínima na mesma dificuldade
-		HP = 1.5,
-		-- a força extra cai a cada dificuldade, que já bate mais forte sozinha
-		POWER = 1.95,
-		POWER_DROP = 0.17,
-		POWER_MIN = 1.4,
+		HP = 1.7,
+		-- aperta pelo ritmo e pelos golpes novos, não por dano: errar uma vez não mata
+		POWER = 1.5,
+		POWER_DROP = 0.13,
+		POWER_MIN = 1.1,
 		XP = 1.5,
 		SPEED = 1.1,
-		REST = 0.85,
+		REST = 0.5,
+		TRICK = 0.7, -- chance de o monstro usar o golpe novo
+		BOSS_REST = 0.6,
+		BOSS_CHAIN = 0.5, -- chance de emendar outro golpe sem descansar
+		POTION = 0.1,
+		BOSS_THINK = 0.6, -- segundos andando antes do próximo golpe de longe
 		ATTACKERS = 3,
 		SHOOTERS = 2,
 		GAP = 0.3, -- tempo mínimo entre o aviso de um monstro e o do próximo

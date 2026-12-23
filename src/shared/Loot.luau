@@ -313,6 +313,28 @@ function Loot.chest(
 	return drops
 end
 
+-- Põe na mochila uma peça certa e conhecida, como prêmio de desafio. Não mexe na
+-- garantia do baú. nil: raridade que não existe.
+function Loot.grant(bag: Bag, piece: Piece, rarity: string, mission: number): Item?
+	local rank = table.find(Loot.RARITIES, rarity)
+	if not rank then
+		return nil
+	end
+	local level = math.max(1, math.floor(mission))
+	local item: Item = {
+		uid = bag.nextUid,
+		piece = piece.id,
+		slot = piece.slot,
+		rarity = rarity,
+		level = level,
+		stats = makeStats(piece.slot, rank, level),
+	}
+	bag.nextUid += 1
+	table.insert(bag.items, item)
+	trim(bag, item.uid)
+	return item
+end
+
 -- Devolve false se a peça não está na mochila.
 function Loot.equip(bag: Bag, uid: number): boolean
 	local item = find(bag, uid)

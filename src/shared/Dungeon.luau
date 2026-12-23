@@ -58,7 +58,8 @@ export type Hero = Body & {
 	aim: number, -- ângulo do último tiro, em radianos (+ = para cima)
 	airShots: number, -- tiros já dados desde que saiu do chão
 	dashX: number, -- para que lado apontava ao apertar a corrida
-	link: string, -- "crit" = correu no meio do combo; "double" = correu no último golpe
+	boost: boolean, -- correu saindo do combo: o chute deslizante bate mais forte
+	tuned: boolean, -- esquiva perfeita: a próxima flecha deixa mais notas
 	tapT: number, -- há quanto tempo tocou a direção (vinha solta)
 	tapMob: number, -- quem estava ao alcance do agarrão nesse toque
 	lastX: number,
@@ -86,6 +87,10 @@ export type Mob = Body & {
 	calm: number, -- há quanto tempo não apanha
 	thrown: number, -- golpe do arremesso enquanto voa (0 = não)
 	side: number, -- campeão: de que lado tenta cercar
+	notes: number, -- notas do Eco girando nele
+	noteT: number, -- quanto falta para elas sumirem
+	recent: { number }, -- dano dos últimos golpes, para o Refrão repetir
+	dragged: number, -- onda que o está trazendo (0 = nenhuma)
 	noticed: boolean, -- já percebeu a heroína
 }
 
@@ -95,18 +100,22 @@ export type Shot = {
 	y: number,
 	vx: number,
 	vy: number,
-	kind: string, -- arrow | strong | pierce | rain | stone | fruit
+	kind: string, -- arrow | strong | wave | stone | fruit | spore
 	life: number,
 	damage: number, -- só dos inimigos; as flechas usam atk
 	friendly: boolean,
 	swing: number,
 	atk: string,
 	hits: { [number]: boolean }, -- quem esta flecha já acertou
-	crit: boolean,
+	boost: boolean,
+	notes: number, -- quantas notas deixa ao acertar
+	back: boolean, -- onda já voltando
+	from: number, -- de onde a onda saiu
 	g: number, -- gravidade do projétil (0 = voa reto)
 }
 
 export type Potion = Body & { id: number, life: number }
+export type Echo = { t: number, id: number, damage: number, order: number }
 export type Event = { kind: string, id: number, x: number, y: number, amount: number, tag: string }
 
 export type Dungeon = {
@@ -119,6 +128,7 @@ export type Dungeon = {
 	mobs: { Mob },
 	shots: { Shot },
 	potions: { Potion },
+	echoes: { Echo }, -- golpes que o Refrão ainda vai repetir
 	platforms: { Stage.Platform },
 	area: number,
 	wave: number,
@@ -142,6 +152,7 @@ local A = Config.ATTACKS
 local AREA = Stage.WIDTH
 local ROOMS = #Stage.rooms
 local CHAMPION = Config.CHAMPION
+local NOTES = Config.NOTES
 local CHARGE_SPEED = 46 -- investida do chefe no modo campeão
 local SHOULDER = 2.6 -- altura de onde sai a flecha
 local AIM_REACH = 32
@@ -239,7 +250,8 @@ function Dungeon.new(
 			aim = 0,
 			airShots = 0,
 			dashX = 0,
-			link = "",
+			boost = false,
+			tuned = false,
 			hover = 0,
 			tapT = 9,
 			tapMob = 0,
@@ -249,6 +261,7 @@ function Dungeon.new(
 		mobs = {},
 		shots = {},
 		potions = {},
+		echoes = {},
 		platforms = {},
 		area = 1,
 		wave = 0,
@@ -313,6 +326,10 @@ local function spawn(d: Dungeon, kind: string, x: number, y: number)
 		armor = 0,
 		calm = 0,
 		noticed = false,
+		notes = 0,
+		noteT = 0,
+		recent = {},
+		dragged = 0,
 		thrown = 0,
 		side = if d.nextId % 2 == 0 then 1 else -1,
 	}
@@ -329,10 +346,16 @@ local function spawnWave(d: Dungeon)
 			emit(d, "boss", 0, x0 + one.x, 0)
 		end
 	end
-	-- em dificuldades maiores entra reforço
+	-- em dificuldades maiores entra reforço; na 2ª é sempre o mais fraco, para a
+	-- subida não ser um paredão para quem está começando
 	if d.area < ROOMS then
 		for i = 1, math.min(4, d.mission - 1) do
-			spawn(d, if roll(d) < 0.5 then "geleca" else "cogumelo", x0 + 24 + i * 9, 0)
+			spawn(
+				d,
+				if d.mission == 2 or roll(d) < 0.5 then "geleca" else "cogumelo",
+				x0 + 24 + i * 9,
+				0
+			)
 		end
 	end
 end
@@ -469,70 +492,100 @@ local function pause(d: Dungeon, seconds: number, kind: string)
 	end
 end
 
+-- Tira vida, conta o combo e trata a morte. Devolve true se o monstro continua vivo.
+local function hurtMob(
+	d: Dungeon,
+	m: Mob,
+	damage: number,
+	dir: number,
+	tag: string,
+	pose: string
+): boolean
+	local h = d.hero
+	m.hp -= damage
+	h.combo += 1
+	h.maxCombo = math.max(h.maxCombo, h.combo)
+	h.comboT = Config.COMBO_TIME
+	emit(d, "hit", m.id, m.x, m.y + 2.5, damage, tag)
+	emit(d, "impact", m.id, m.x, m.y + 2.5, dir, pose)
+	if m.hp > 0 then
+		return true
+	end
+
+	local boss = m.kind == "chefe"
+	m.hp, m.notes = 0, 0
+	m.vx, m.vy, m.air = dir * 20, 30, true
+	setMob(m, "dead", if boss then 1.2 else 0.4)
+	d.xp += math.floor(
+		Config.MOBS[m.kind].xp
+			* (1 + 0.3 * (d.mission - 1))
+			* (if d.champion then CHAMPION.XP else 1)
+	)
+	d.kills += 1
+	emit(d, "kill", m.id, m.x, m.y + 2.5, 0, m.kind)
+	if boss then
+		d.slow = 1.2
+		for _, other in d.mobs do
+			if other ~= m and other.state ~= "dead" then
+				other.hp = 0
+				setMob(other, "dead", 0.4)
+			end
+		end
+		for _, s in d.shots do
+			s.life = 0 -- somem no próximo passo; a lista pode estar sendo percorrida
+		end
+	elseif roll(d) < (if d.champion then CHAMPION.POTION else Config.POTION_CHANCE) then
+		table.insert(d.potions, {
+			x = m.x,
+			y = m.y + 2,
+			vx = 0,
+			vy = 22,
+			air = true,
+			drop = 0,
+			id = id(d),
+			life = 12,
+		})
+	end
+	return false
+end
+
+local function addNotes(d: Dungeon, m: Mob, count: number)
+	m.notes = math.min(NOTES.MAX, m.notes + count)
+	m.noteT = NOTES.TIME
+	emit(d, "note", m.id, m.x, m.y + Config.MOBS[m.kind].height, m.notes)
+end
+
+local function vary(d: Dungeon, damage: number): number
+	return math.max(1, math.floor(damage * (0.9 + roll(d) * 0.2) + 0.5))
+end
+
+-- Flecha ou chute da Lia: dano, nota, pausa no impacto e cambaleio.
 local function damageMob(
 	d: Dungeon,
 	m: Mob,
 	def: Config.Attack,
 	dir: number,
 	swing: number,
-	crit: boolean
+	boost: boolean,
+	notes: number
 )
-	local h = d.hero
-	local power = def.damage * h.power * (if crit then Config.CRIT else 1)
-	local damage = math.max(1, math.floor(power * (0.9 + roll(d) * 0.2) + 0.5))
-	local heavy = crit or def.heavy == true
-	m.hp -= damage
-	h.combo += 1
-	h.maxCombo = math.max(h.maxCombo, h.combo)
-	h.comboT = Config.COMBO_TIME
-	emit(d, "hit", m.id, m.x, m.y + 2.5, damage, if heavy then "big" else "")
-	emit(d, "impact", m.id, m.x, m.y + 2.5, dir, def.pose)
-	if crit then
-		emit(d, "crit", m.id, m.x, m.y + 2.5, damage)
-	end
-
+	local damage = vary(d, def.damage * d.hero.power * (if boost then Config.SLIDE_BONUS else 1))
+	local heavy = boost or def.heavy == true
+	local lives = hurtMob(d, m, damage, dir, if heavy then "big" else "", def.pose)
 	local boss = m.kind == "chefe"
-	local stop = if crit then Config.CRIT_PAUSE else def.freeze
+	local stop = if boost then Config.SLIDE_PAUSE else def.freeze
 	if stop > 0 and not boss and d.paused ~= swing then
 		d.paused = swing
 		pause(d, stop, "hit")
 	end
-	if m.hp <= 0 then
-		m.hp = 0
-		m.vx, m.vy, m.air = dir * 20, 30, true
-		setMob(m, "dead", if boss then 1.2 else 0.4)
-		d.xp += math.floor(
-			Config.MOBS[m.kind].xp
-				* (1 + 0.3 * (d.mission - 1))
-				* (if d.champion then CHAMPION.XP else 1)
-		)
-		d.kills += 1
-		emit(d, "kill", m.id, m.x, m.y + 2.5, 0, m.kind)
-		if boss then
-			d.slow = 1.2
-			for _, other in d.mobs do
-				if other ~= m and other.state ~= "dead" then
-					other.hp = 0
-					setMob(other, "dead", 0.4)
-				end
-			end
-			for _, s in d.shots do
-				s.life = 0 -- somem no próximo passo; a lista pode estar sendo percorrida
-			end
-		elseif roll(d) < Config.POTION_CHANCE then
-			table.insert(d.potions, {
-				x = m.x,
-				y = m.y + 2,
-				vx = 0,
-				vy = 22,
-				air = true,
-				drop = 0,
-				id = id(d),
-				life = 12,
-			})
-		end
+	if not lives then
 		return
 	end
+	table.insert(m.recent, damage)
+	if #m.recent > NOTES.MAX then
+		table.remove(m.recent, 1)
+	end
+	addNotes(d, m, notes)
 	if boss then
 		return -- o chefe não cambaleia: tem que desviar dele
 	end
@@ -540,9 +593,7 @@ local function damageMob(
 	local mob = Config.MOBS[m.kind]
 	m.calm = 0
 	m.juggle += 1
-	if def.inv then
-		m.armor = 0 -- especial sempre derruba (e custa mana, então não vira laço)
-	elseif m.armor > 0 then
+	if m.armor > 0 then
 		return
 	elseif m.juggle >= mob.poise then
 		-- apanhou demais: para de cambalear e parte para cima
@@ -565,6 +616,122 @@ local function damageMob(
 	setMob(m, "stun", def.stun * hold)
 end
 
+-- Cambaleio dos golpes de som. Não conta para a armadura nem passa por ela.
+local function shake(m: Mob, stun: number, lift: number, heavy: boolean)
+	local busy = m.state == "windup" or m.state == "strike"
+	if m.kind == "chefe" or m.armor > 0 or (Config.MOBS[m.kind].tough and busy and not heavy) then
+		return
+	end
+	m.vx = 0
+	if lift > 0 or m.air then
+		m.vy, m.air = math.max(lift, 8), true
+	end
+	setMob(m, "stun", stun)
+end
+
+local function inSight(d: Dungeon, m: Mob): boolean
+	return alive(m) and m.notes > 0 and math.abs(m.x - d.hero.x) <= NOTES.SIGHT
+end
+
+local function hasNotes(d: Dungeon): boolean
+	for _, m in d.mobs do
+		if inSight(d, m) then
+			return true
+		end
+	end
+	return false
+end
+
+-- 1 barra: a floresta repete os últimos golpes em quem tem notas.
+local function refrain(d: Dungeon)
+	local R = Config.REFRAIN
+	for _, m in d.mobs do
+		if inSight(d, m) and #m.recent > 0 then
+			for i = 1, m.notes do
+				-- do mais antigo para o mais novo; com mais notas que golpes, repete o último
+				local at = math.clamp(#m.recent - m.notes + i, 1, #m.recent)
+				table.insert(d.echoes, {
+					t = R.DELAY + (i - 1) * R.GAP,
+					id = m.id,
+					damage = m.recent[at] * R.POWER,
+					order = i,
+				})
+			end
+			m.notes = 0
+		end
+	end
+end
+
+-- 2 barras: a onda sai daqui; o resto é em stepWave.
+local function sendWave(d: Dungeon)
+	local h = d.hero
+	local x = h.x + h.dir * 2
+	table.insert(d.shots, {
+		id = id(d),
+		x = x,
+		y = h.y + SHOULDER,
+		vx = h.dir * Config.WAVE.SPEED,
+		vy = 0,
+		kind = "wave",
+		life = 4,
+		damage = 0,
+		friendly = true,
+		swing = h.swing,
+		atk = "s2",
+		hits = {},
+		boost = false,
+		notes = Config.WAVE.NOTES,
+		back = false,
+		from = x,
+		g = 0,
+	})
+end
+
+-- 3 barras: todo marcado solta uma onda ao mesmo tempo.
+local function chorus(d: Dungeon)
+	local C = Config.CHORUS
+	local voices: { Mob }, plan: { { m: Mob, damage: number } } = {}, {}
+	for _, m in d.mobs do
+		if inSight(d, m) then
+			table.insert(voices, m)
+		end
+	end
+	for _, m in d.mobs do
+		if alive(m) then
+			local waves = 0
+			for _, v in voices do
+				local reach = C.RADIUS + Config.MOBS[m.kind].width / 2
+				if v == m or (math.abs(v.x - m.x) <= reach and math.abs(v.y - m.y) <= C.RADIUS) then
+					waves += 1
+				end
+			end
+			if waves > 0 then
+				local damage = C.DAMAGE
+				if #voices == 1 and m.notes > 0 then
+					damage = C.SOLO * m.notes
+				elseif m.notes > 0 then
+					damage *= 1 + C.EXTRA * math.min(waves - 1, C.MAX_EXTRA)
+				end
+				table.insert(plan, { m = m, damage = damage })
+			end
+		end
+	end
+	for _, v in voices do
+		emit(d, "chorus", v.id, v.x, v.y + 2.5, C.RADIUS)
+		v.notes = 0
+	end
+	if #voices > 0 then
+		pause(d, C.PAUSE, "hit")
+	end
+	for _, one in plan do
+		local m = one.m
+		if alive(m) and hurtMob(d, m, vary(d, one.damage * d.hero.power), 1, "big", "chorus") then
+			m.armor = 0
+			shake(m, C.STUN, C.LIFT, true)
+		end
+	end
+end
+
 -- Chutes: acertam todos os que estão logo à frente, uma vez cada.
 local function kickHits(d: Dungeon, def: Config.Attack)
 	local h = d.hero
@@ -578,7 +745,7 @@ local function kickHits(d: Dungeon, def: Config.Attack)
 					h.landed = true
 					gainMana(h, Config.MANA_HIT)
 				end
-				damageMob(d, m, def, h.dir, h.swing, h.link == "crit")
+				damageMob(d, m, def, h.dir, h.swing, h.boost, 1)
 			end
 		end
 	end
@@ -639,7 +806,7 @@ local function tryGrab(d: Dungeon): boolean
 		return false
 	end
 	h.dir = if h.lastX > 0 then 1 else -1
-	h.link = ""
+	h.boost = false
 	startAttack(d, h, "grab")
 	h.held = m.id
 	setMob(m, "stun", 0.5)
@@ -662,7 +829,7 @@ local function holdMob(d: Dungeon, def: Config.Attack)
 	h.held = 0
 	h.landed = true
 	gainMana(h, Config.MANA_HIT)
-	damageMob(d, m, def, -h.dir, h.swing, false)
+	damageMob(d, m, def, -h.dir, h.swing, false, 1)
 	m.thrown, m.hitBy = h.swing, h.swing
 end
 
@@ -681,7 +848,7 @@ local function flyThrown(d: Dungeon, m: Mob)
 			and m.y + 3 > other.y
 		then
 			other.hitBy = m.thrown
-			damageMob(d, other, A.thrown, if m.vx >= 0 then 1 else -1, m.thrown, false)
+			damageMob(d, other, A.thrown, if m.vx >= 0 then 1 else -1, m.thrown, false, 1)
 		end
 	end
 end
@@ -695,6 +862,8 @@ local function loose(
 	angle: number
 )
 	local h = d.hero
+	local notes = if h.tuned then NOTES.TUNED else 1
+	h.tuned = false
 	table.insert(d.shots, {
 		id = id(d),
 		x = x,
@@ -708,7 +877,10 @@ local function loose(
 		swing = h.swing,
 		atk = atk,
 		hits = {},
-		crit = h.link == "crit",
+		boost = h.boost,
+		notes = notes,
+		back = false,
+		from = x,
 		g = 0,
 	})
 end
@@ -732,7 +904,7 @@ end
 
 local function shootArrows(d: Dungeon, atk: string, def: Config.Attack, arrows: { Config.Arrow })
 	local h = d.hero
-	if h.air and not def.inv then
+	if h.air then
 		h.aim = aimAt(d, -9, 0.2, Config.AIR_AIM)
 	else
 		h.aim = aimAt(d, -Config.AIM, Config.AIM, 0)
@@ -749,21 +921,6 @@ local function shootArrows(d: Dungeon, atk: string, def: Config.Attack, arrows: 
 	end
 end
 
--- Uma onda da chuva: uma flecha em cima de cada monstro na tela e algumas soltas.
-local function rain(d: Dungeon, atk: string, arrow: Config.Arrow)
-	local h = d.hero
-	local half = Config.RAIN_WIDTH / 2
-	h.aim = math.pi / 2
-	for _, m in d.mobs do
-		if alive(m) and math.abs(m.x - h.x) <= half then
-			loose(d, atk, arrow, m.x + (roll(d) - 0.5) * 2, 22, -math.pi / 2)
-		end
-	end
-	for _ = 1, 3 do
-		loose(d, atk, arrow, h.x + (roll(d) * 2 - 1) * half, 22 + roll(d) * 4, -math.pi / 2)
-	end
-end
-
 local function hurtHero(d: Dungeon, damage: number, from: number): boolean
 	local h = d.hero
 	if h.state == "dead" then
@@ -773,6 +930,7 @@ local function hurtHero(d: Dungeon, damage: number, from: number): boolean
 		if d.slow <= 0 then
 			d.slow = Config.PERFECT_SLOW
 			gainMana(h, Config.MANA_PERFECT)
+			h.tuned = true
 			emit(d, "perfect", 0, h.x, h.y + 3)
 		end
 		return false
@@ -784,7 +942,7 @@ local function hurtHero(d: Dungeon, damage: number, from: number): boolean
 	h.combo = 0
 	h.hurts += 1
 	h.rooted = false
-	h.link = ""
+	h.boost = false
 	h.inv = Config.HURT_INV
 	h.dir = if from >= h.x then 1 else -1
 	h.vx, h.vy, h.air = -h.dir * 16, 16, true
@@ -830,11 +988,16 @@ local function stepHero(d: Dungeon, inp: Input, dt: number)
 			h.bufA = 0 -- o próximo toque só vale depois que este golpe sai
 		end
 		if h.t >= def.startup and h.t <= finish then
-			if def.ticks and def.arrows then
-				local due = math.floor((h.t - def.startup) / def.active * def.ticks) + 1
-				if h.tick < math.min(due, def.ticks) then
-					h.tick += 1
-					rain(d, name, def.arrows[1])
+			if def.inv then
+				if h.tick == 0 then
+					h.tick = 1
+					if name == "s1" then
+						refrain(d)
+					elseif name == "s2" then
+						sendWave(d)
+					else
+						chorus(d)
+					end
 				end
 			elseif not def.arrows then
 				if name ~= "grab" then
@@ -854,16 +1017,6 @@ local function stepHero(d: Dungeon, inp: Input, dt: number)
 		if escape and h.t < def.startup then
 			free = true
 		elseif h.t > finish or (h.landed and not def.arrows) then
-			if h.link == "double" and not h.air and (name == "d1" or name == "d2") then
-				-- ataque duplo: o segundo golpe sai sozinho, já se afastando
-				local target = nearest(d, 0, AIM_REACH)
-				if target then
-					h.dir = if target.x >= h.x then 1 else -1
-				end
-				h.link = ""
-				startAttack(d, h, "d2")
-				return
-			end
 			local nextName = def.next
 			if h.air and nextName and string.sub(nextName, 1, 1) == "g" then
 				nextName = "a1"
@@ -874,7 +1027,7 @@ local function stepHero(d: Dungeon, inp: Input, dt: number)
 					if h.air then
 						h.airShots += 1
 					end
-					h.link = ""
+					h.boost = false
 					startAttack(d, h, nextName)
 					return
 				end
@@ -890,28 +1043,26 @@ local function stepHero(d: Dungeon, inp: Input, dt: number)
 		h.vx = h.dir * Config.DASH_SPEED
 		h.vy = 0
 		if h.bufA > 0 and h.t > 0.08 then
-			local ahead = nearest(d, h.dir, AIM_REACH)
-			local behind = nearest(d, -h.dir, AIM_REACH)
-			local flee = behind ~= nil
-				and (ahead == nil or math.abs(behind.x - h.x) < math.abs(ahead.x - h.x))
-			if flee then
-				h.dir = -h.dir
-			end
 			if not h.air then
-				if h.link == "double" then
-					emit(d, "double", 0, h.x, h.y + 3)
+				-- indo para cima de alguém, chute; fugindo, vira e atira
+				local foe = nearest(d, 0, AIM_REACH)
+				local flee = foe ~= nil and (foe.x - h.x) * h.dir < 0
+				if flee then
+					h.dir, h.boost = -h.dir, false
+				elseif h.boost then
+					emit(d, "slide", 0, h.x, h.y + 3)
 				end
-				startAttack(d, h, if flee then "d2" else "d1")
+				startAttack(d, h, if flee then "g1" else "d1")
 				return
 			elseif h.airShots < Config.AIR_SHOTS then
 				h.airShots += 1
-				h.link = ""
+				h.boost = false
 				startAttack(d, h, "a1")
 				return
 			end
 		end
 		if h.t >= Config.DASH_TIME then
-			h.link = ""
+			h.boost = false
 			setHero(h, "idle")
 			free = true
 		end
@@ -960,11 +1111,15 @@ local function stepHero(d: Dungeon, inp: Input, dt: number)
 
 	h.holdT = if inp.hold then h.holdT + dt else 0
 	if free then
+		if h.bufS > 0 and h.mana >= h.skill * Config.BAR and h.skill ~= 2 and not hasNotes(d) then
+			h.bufS = 0 -- sem nenhuma nota não há o que tocar: não gasta a mana
+			emit(d, "silent", 0, h.x, h.y + 3, h.skill)
+		end
 		if h.bufS > 0 and h.mana >= h.skill * Config.BAR then
 			h.bufS = 0
 			h.mana -= h.skill * Config.BAR
 			emit(d, "skill", 0, h.x, h.y + 3, h.skill)
-			h.link = ""
+			h.boost = false
 			startAttack(d, h, `s{h.skill}`)
 			h.inv = math.max(h.inv, 0.1) -- protegida já no passo em que solta
 			pause(d, A[`s{h.skill}`].cast or 0, "skill")
@@ -975,13 +1130,11 @@ local function stepHero(d: Dungeon, inp: Input, dt: number)
 			if not inp.attack then
 				h.bufA = 0 -- só conta o ataque apertado já correndo
 			end
-			-- vale como crítico se algum tiro do combo já saiu
+			-- embalo: vale se algum tiro do combo já saiu
 			local from = if h.tick > 0 or h.landed then h.atk or "" else ""
-			h.link = if h.air
-				then ""
-				elseif from == "g5" then "double"
-				elseif from == "kick" or string.sub(from, 1, 1) == "g" then "crit"
-				else ""
+			h.boost = not h.air
+				and (from == "kick" or string.sub(from, 1, 1) == "g")
+				and from ~= "grab"
 			local want = if inp.x ~= 0 then inp.x else h.dashX
 			if want ~= 0 then
 				h.dir = if want > 0 then 1 else -1
@@ -1014,7 +1167,7 @@ local function stepHero(d: Dungeon, inp: Input, dt: number)
 				if h.air then
 					h.airShots += 1
 				end
-				h.link = ""
+				h.boost = false
 				startAttack(d, h, if h.air then "a1" else "g1")
 				return
 			end
@@ -1070,7 +1223,10 @@ local function throw(d: Dungeon, m: Mob, kind: string, high: number, speed: numb
 		swing = 0,
 		atk = "",
 		hits = {},
-		crit = false,
+		boost = false,
+		notes = 0,
+		back = false,
+		from = x,
 		g = 0,
 	})
 	emit(d, "shoot", m.id, x, y)
@@ -1101,7 +1257,10 @@ local function lob(
 		swing = 0,
 		atk = "",
 		hits = {},
-		crit = false,
+		boost = false,
+		notes = 0,
+		back = false,
+		from = x,
 		g = g,
 	})
 end
@@ -1162,11 +1321,11 @@ local function chosenMove(d: Dungeon, m: Mob, dist: number): string
 	if not d.champion then
 		return m.move
 	elseif m.kind == "geleca" then
-		return if roll(d) < 0.5 then "bounce" else "smash"
+		return if roll(d) < CHAMPION.TRICK then "bounce" else "smash"
 	elseif m.kind == "cogumelo" then
-		return if dist > 12 or roll(d) < 0.35 then "spores" else "smash"
+		return if dist > 12 or roll(d) < CHAMPION.TRICK * 0.6 then "spores" else "smash"
 	end
-	return if roll(d) < 0.5 then "burst" else "smash"
+	return if roll(d) < CHAMPION.TRICK then "burst" else "smash"
 end
 
 -- Chefe-árvore: patada dupla de perto, frutas miradas de longe e raízes que
@@ -1190,7 +1349,7 @@ local function stepBoss(d: Dungeon, m: Mob, def: Config.MobDef)
 		local pick = ""
 		if m.t > 0.3 and dist < def.range and h.y < 8 then
 			pick = if roll(d) < 0.72 then "swipe" else "roots"
-		elseif m.t > 1.1 then
+		elseif m.t > (if d.champion then CHAMPION.BOSS_THINK else 1.1) then
 			-- raiz não alcança plataforma: contra quem mora lá em cima, só fruta
 			pick = if roll(d) < 0.6
 					or (h.y > 1.5 and not h.air)
@@ -1278,11 +1437,17 @@ local function stepBoss(d: Dungeon, m: Mob, def: Config.MobDef)
 		if m.t >= m.dur then
 			m.vx = 0
 			-- depois da investida ele fica aberto por mais tempo
-			setMob(
-				m,
-				"rest",
-				if m.move == "charge" then 1.3 else def.rest * (if angry then 0.7 else 1)
-			)
+			local rest = def.rest * (if angry then 0.7 else 1)
+			if m.move == "charge" then
+				rest = 1.3
+			elseif d.champion then
+				rest *= CHAMPION.BOSS_REST
+			end
+			-- campeão: às vezes emenda outro golpe (com o aviso inteiro) sem descansar
+			if d.champion and m.move ~= "charge" and roll(d) < CHAMPION.BOSS_CHAIN then
+				rest = 0
+			end
+			setMob(m, "rest", rest)
 		end
 	elseif m.t >= m.dur then
 		setMob(m, "walk", 0)
@@ -1305,6 +1470,12 @@ local function stepMob(d: Dungeon, m: Mob, dt: number)
 	local h = d.hero
 	m.t += dt
 	m.moving = false
+	if m.notes > 0 then
+		m.noteT -= dt
+		if m.noteT <= 0 then
+			m.notes = 0
+		end
+	end
 	watch(d, m)
 	if m.state == "dead" then
 		return
@@ -1455,6 +1626,74 @@ local function stepMob(d: Dungeon, m: Mob, dt: number)
 	end
 end
 
+-- A onda do Vai e Volta: vai até a parede ou o alcance, volta para onde ela está
+-- agora e traz os marcados. Devolve true quando termina.
+local function stepWave(d: Dungeon, s: Shot, dt: number): boolean
+	local W, h = Config.WAVE, d.hero
+	local room = (d.area - 1) * AREA
+	if
+		not s.back
+		and (math.abs(s.x - s.from) >= W.REACH or s.x <= room + 1 or s.x >= room + AREA - 1)
+	then
+		s.back, s.vx = true, -s.vx
+		table.clear(s.hits)
+	end
+	local side = if s.back then -math.sign(s.vx) else math.sign(s.vx)
+	if s.back then
+		s.y += (h.y + SHOULDER - s.y) * math.min(1, 8 * dt)
+	end
+	for _, m in d.mobs do
+		local mob = Config.MOBS[m.kind]
+		if not alive(m) then
+			continue
+		end
+		if
+			not s.hits[m.id]
+			and math.abs(m.x - s.x) < mob.width / 2 + 1.5
+			and m.y < s.y + W.TALL
+			and m.y + mob.height > s.y - W.TALL
+		then
+			s.hits[m.id] = true
+			local damage = vary(d, (if s.back then W.BACK else W.OUT) * h.power)
+			if hurtMob(d, m, damage, math.sign(s.vx), "", "wave") then
+				if not s.back then
+					addNotes(d, m, s.notes)
+				elseif m.notes > 0 and m.armor <= 0 and m.kind ~= "chefe" then
+					m.dragged = s.id
+				end
+				shake(m, W.STUN, 0, true)
+			end
+		end
+		if m.dragged == s.id then
+			if m.armor > 0 or (s.x - h.x) * side <= W.PULL then
+				m.dragged = 0
+			elseif (m.x - s.x) * side > 0 then
+				m.x, m.vx = s.x, 0
+				setMob(m, "stun", W.STUN)
+			end
+		end
+	end
+	return s.back and (s.x - h.x) * side <= 1.5
+end
+
+local function stepEchoes(d: Dungeon, dt: number)
+	for i = #d.echoes, 1, -1 do
+		local e = d.echoes[i]
+		e.t -= dt
+		if e.t <= 0 then
+			table.remove(d.echoes, i)
+			local m = findMob(d, e.id)
+			if m and alive(m) then
+				local damage = vary(d, e.damage)
+				emit(d, "echo", m.id, m.x, m.y + 2.5, damage, tostring(e.order))
+				if hurtMob(d, m, damage, 1, "", "echo") then
+					shake(m, Config.REFRAIN.STUN, 0, false)
+				end
+			end
+		end
+	end
+end
+
 local function stepShots(d: Dungeon, dt: number)
 	local h = d.hero
 	for i = #d.shots, 1, -1 do
@@ -1464,7 +1703,9 @@ local function stepShots(d: Dungeon, dt: number)
 		s.y += s.vy * dt
 		s.life -= dt
 		local gone = s.life <= 0 or s.y < 0
-		if s.friendly and not gone then
+		if s.kind == "wave" then
+			gone = gone or stepWave(d, s, dt)
+		elseif s.friendly and not gone then
 			local def = A[s.atk]
 			for _, m in d.mobs do
 				local mob = Config.MOBS[m.kind]
@@ -1476,14 +1717,10 @@ local function stepShots(d: Dungeon, dt: number)
 					and s.y < m.y + mob.height + 1
 				then
 					s.hits[m.id] = true
-					if not def.inv then
-						gainMana(h, Config.MANA_HIT)
-					end
-					damageMob(d, m, def, if s.vx >= 0 then 1 else -1, s.swing, s.crit)
-					if s.kind ~= "pierce" then
-						gone = true
-						break
-					end
+					gainMana(h, Config.MANA_HIT)
+					damageMob(d, m, def, if s.vx >= 0 then 1 else -1, s.swing, s.boost, s.notes)
+					gone = true
+					break
 				end
 			end
 		elseif not gone and math.abs(h.x - s.x) < 1.6 and math.abs(h.y + 2.5 - s.y) < 2.8 then
@@ -1519,6 +1756,7 @@ local function flow(d: Dungeon)
 			table.clear(d.mobs)
 			table.clear(d.shots)
 			table.clear(d.potions)
+			table.clear(d.echoes)
 			emit(d, "area", 0, d.hero.x, 0, d.area)
 		end
 		return
@@ -1623,6 +1861,7 @@ function Dungeon.step(d: Dungeon, inp: Input, realDt: number)
 	end
 
 	stepShots(d, dt)
+	stepEchoes(d, dt)
 	for i = #d.potions, 1, -1 do
 		local p = d.potions[i]
 		p.life -= dt

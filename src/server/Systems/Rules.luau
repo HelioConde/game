@@ -12,6 +12,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Collection = require(ReplicatedStorage.Shared.Collection)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Loot = require(ReplicatedStorage.Shared.Loot)
 local Missions = require(ReplicatedStorage.Shared.Missions)
@@ -19,7 +20,16 @@ local Outfits = require(ReplicatedStorage.Shared.Outfits)
 local Progress = require(ReplicatedStorage.Shared.Progress)
 local Rank = require(ReplicatedStorage.Shared.Rank)
 local Stage = require(ReplicatedStorage.Shared.Stage)
+local Titles = require(ReplicatedStorage.Shared.Titles)
+local Metrics = require("./Metrics")
 
+-- Lugar guardado para a árvore de habilidades (docs/ARVORE.md, em análise). Nada
+-- escreve aqui ainda. Os pontos não são guardados: saem do nível.
+export type Skills = {
+	ups: { [string]: number }, -- item -> quantos ups (1 a 4)
+	loadouts: { { [string]: string } }, -- até 3 composições: barra -> habilidade
+	using: number, -- composição em uso (1 a 3)
+}
 export type Profile = {
 	version: number,
 	level: number,
@@ -28,11 +38,16 @@ export type Profile = {
 	ranks: { [string]: string }, -- chave em texto: número solto vira buraco no JSON
 	bag: Loot.Bag,
 	missions: Missions.State, -- desafios e recordes (melhor tempo e nota)
+	titles: Titles.State,
+	collection: Collection.State,
+	skills: Skills,
+	champion: { [string]: Missions.Record }, -- recordes do modo Campeão; vazio por enquanto
+	funnel: number, -- último passo da primeira vez já medido (Metrics.FUNNEL)
 }
 export type Summary = { won: boolean, area: number, kills: number, letter: string }
 export type Reward = { xp: number, drops: { Loot.Item } }
 
-local VERSION = 2
+local VERSION = 3
 local MAX_MISSION = 100
 local FIRST_SET = "guardia" -- a heroína já começa vestida de "aprendiz"
 
@@ -65,6 +80,12 @@ local Rules = {
 			data.missions = Missions.clean(nil, data.ranks)
 			return data
 		end,
+		-- 3: títulos e coleção (saem do que a pessoa já tem) e lugar para a árvore e o
+		-- modo Campeão. O resto dos campos novos `tidy` cria vazio.
+		[2] = function(data: any): any
+			data.funnel = Metrics.DONE -- já jogava: não é a primeira vez
+			return data
+		end,
 	} :: { [number]: (any) -> any },
 }
 
@@ -78,6 +99,11 @@ function Rules.newProfile(): Profile
 		ranks = {},
 		bag = Loot.newBag(),
 		missions = Missions.new(),
+		titles = Titles.new(),
+		collection = Collection.new(),
+		skills = { ups = {}, loadouts = {}, using = 1 },
+		champion = {},
+		funnel = 0,
 	}
 end
 
@@ -120,6 +146,68 @@ local function isBag(bag: any): boolean
 	return true
 end
 
+local function cleanSkills(raw: any): Skills
+	local out: Skills = { ups = {}, loadouts = {}, using = 1 }
+	if type(raw) ~= "table" then
+		return out
+	end
+	if type(raw.ups) == "table" then
+		local n = 0
+		for id, ups in raw.ups do
+			if type(id) == "string" and #id <= 40 and isInt(ups, 1, 4) and n < 60 then
+				out.ups[id] = ups
+				n += 1
+			end
+		end
+	end
+	if type(raw.loadouts) == "table" then
+		for i = 1, 3 do
+			local from, one = raw.loadouts[i], {} :: { [string]: string }
+			if type(from) ~= "table" then
+				break -- sem buracos na lista
+			end
+			for bar = 1, 3 do
+				local id = from[tostring(bar)]
+				if type(id) == "string" and #id <= 40 then
+					one[tostring(bar)] = id
+				end
+			end
+			out.loadouts[i] = one
+		end
+	end
+	if isInt(raw.using, 1, 3) then
+		out.using = raw.using
+	end
+	return out
+end
+
+-- Campos que se consertam sozinhos: estragados, não trancam a ficha. O que não
+-- presta sai, o resto fica.
+local function tidy(data: any)
+	data.missions = Missions.clean(data.missions, data.ranks)
+	data.titles = Titles.clean(data.titles, data.missions.records)
+	data.collection = Collection.clean(data.collection, data.bag)
+	data.skills = cleanSkills(data.skills)
+	data.champion = Missions.clean({ records = data.champion }).records
+	data.funnel = if isInt(data.funnel, 0, Metrics.DONE) then data.funnel else Metrics.DONE
+end
+
+-- O que a ficha já conquistou, para os títulos.
+local function award(profile: Profile): { string }
+	local owned = Collection.summary(profile.collection, CATALOG)
+	return Titles.award(profile.titles, {
+		records = profile.missions.records,
+		sets = owned.complete,
+		legends = owned.legends,
+	})
+end
+
+local function gainXp(profile: Profile, xp: number)
+	local save: Progress.Save = { level = profile.level, xp = profile.xp }
+	Progress.gain(save, xp)
+	profile.level, profile.xp = save.level, save.xp
+end
+
 -- Atualiza uma ficha guardada. Devolve nil e o motivo quando não dá para confiar
 -- nela: nesse caso NINGUÉM pode gravar por cima.
 function Rules.migrate(raw: any): (Profile?, string?)
@@ -153,8 +241,8 @@ function Rules.migrate(raw: any): (Profile?, string?)
 	then
 		return nil, "ficha estragada"
 	end
-	-- desafio estragado não tranca a ficha: o que não presta sai, o resto fica
-	data.missions = Missions.clean(data.missions, data.ranks)
+	tidy(data)
+	award(data) -- títulos merecidos antes de eles existirem
 	return data, nil
 end
 
@@ -263,9 +351,7 @@ function Rules.finish(
 	end
 	xp = math.floor(xp)
 
-	local save: Progress.Save = { level = profile.level, xp = profile.xp }
-	Progress.gain(save, xp)
-	profile.level, profile.xp = save.level, save.xp
+	gainXp(profile, xp)
 
 	local drops: { Loot.Item } = {}
 	if summary.won then
@@ -275,6 +361,10 @@ function Rules.finish(
 			profile.ranks[key] = summary.letter
 		end
 		drops = Loot.chest(profile.bag, CATALOG, mission, summary.letter, seed)
+		for _, item in drops do
+			Collection.add(profile.collection, item.piece, item.rarity)
+		end
+		Titles.win(profile.titles)
 	end
 	return { xp = xp, drops = drops }, nil
 end
@@ -316,7 +406,30 @@ function Rules.track(
 	for _, challenge in Missions.report(profile.missions, run) do
 		table.insert(ids, challenge.id)
 	end
-	return ids, Missions.record(profile.missions, run), nil
+	local record = Missions.record(profile.missions, run)
+	if record.time and not record.first then
+		Titles.faster(profile.titles)
+	end
+	return ids, record, nil
+end
+
+-- Títulos novos desde a última vez. Chame depois de finish, track, claim e collect.
+function Rules.award(profile: Profile): { string }
+	return award(profile)
+end
+
+function Rules.showTitle(profile: Profile, id: unknown): boolean
+	return Titles.show(profile.titles, id)
+end
+
+-- Prêmio de conjunto completo na coleção. false: não estava pronto.
+function Rules.collect(profile: Profile, set: unknown): boolean
+	local xp = Collection.claim(profile.collection, set, CATALOG)
+	if not xp then
+		return false
+	end
+	gainXp(profile, xp)
+	return true
 end
 
 -- Entrega o prêmio de um desafio cumprido. false: não estava pronto.
@@ -325,9 +438,19 @@ function Rules.claim(profile: Profile, id: unknown): boolean
 	if not reward then
 		return false
 	end
-	local save: Progress.Save = { level = profile.level, xp = profile.xp }
-	Progress.gain(save, reward.xp)
-	profile.level, profile.xp = save.level, save.xp
+	gainXp(profile, reward.xp)
+	-- peça garantida; se ela saiu do jogo numa atualização, fica só o XP
+	if reward.item then
+		for _, piece in CATALOG do
+			if piece.id == reward.item then
+				local item =
+					Loot.grant(profile.bag, piece, reward.rarity or "comum", reward.mission)
+				if item then
+					Collection.add(profile.collection, item.piece, item.rarity)
+				end
+			end
+		end
+	end
 	return true
 end
 

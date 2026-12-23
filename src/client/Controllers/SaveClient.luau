@@ -4,8 +4,12 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Collection = require(ReplicatedStorage.Shared.Collection)
+local Loot = require(ReplicatedStorage.Shared.Loot)
 local Missions = require(ReplicatedStorage.Shared.Missions)
+local Outfits = require(ReplicatedStorage.Shared.Outfits)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local Titles = require(ReplicatedStorage.Shared.Titles)
 
 export type Profile = Remotes.View
 export type Summary = { won: boolean, area: number, kills: number, letter: string }
@@ -15,6 +19,8 @@ local SaveClient = {}
 -- O servidor ignora quem pede demais (Saves: 5 trocas por segundo, 15 de folga).
 -- Quem troca de roupa bem rápido entra na fila aqui, em vez de perder o pedido.
 local GEAR_GAP, GEAR_BURST = 0.25, 10
+
+local CATALOG = Loot.catalog(Outfits.PIECES, Outfits.SETS)
 
 local latest: Profile? = nil
 local gearAt = 0 -- hora em que a fila de trocas acaba
@@ -66,6 +72,40 @@ end
 -- Recebe o prêmio de um desafio pronto. O XP chega na próxima ficha.
 function SaveClient.claim(id: string)
 	send(Remotes.CLAIM, id)
+end
+
+-- Recebe o prêmio de um conjunto completo da coleção.
+function SaveClient.collect(set: string)
+	send(Remotes.COLLECT, set)
+end
+
+-- Título à mostra; nil esconde.
+function SaveClient.setTitle(id: string?)
+	sendGear(Remotes.TITLE, id)
+end
+
+-- Avisa em que sala a luta está. Só para saber onde as pessoas param; não muda o
+-- progresso e o servidor não responde.
+function SaveClient.room(area: number)
+	send(Remotes.ROOM, area)
+end
+
+-- A coleção pronta para a tela. nil enquanto carrega.
+function SaveClient.collection(): Collection.Summary?
+	return if latest then Collection.summary(latest.collection, CATALOG) else nil
+end
+
+-- Todos os títulos, com progresso. Vazio enquanto carrega.
+function SaveClient.titles(): { Titles.Row }
+	if not latest then
+		return {}
+	end
+	local owned = Collection.summary(latest.collection, CATALOG)
+	return Titles.rows(latest.titles, {
+		records = latest.records,
+		sets = owned.complete,
+		legends = owned.legends,
+	})
 end
 
 -- As 3 linhas de desafio para uma dificuldade: o prêmio e o limite de tempo mudam

@@ -9,9 +9,9 @@
 -- O QUE O SERVIDOR NÃO VÊ: a luta roda no aparelho. Nota, combo, golpes levados,
 -- esquivas perfeitas, vidas perdidas e quais monstros morreram são só a palavra
 -- do aparelho. Vitória, tempo e total de mortes têm piso ou teto, mas não prova.
--- Por isso o prêmio é pequeno, só de XP, e cada desafio conta no máximo uma vez
--- por partida. Antes de dar item raro, moeda, placar ou troca por aqui, a luta
--- precisa rodar no servidor.
+-- Por isso o prêmio é pequeno e cada desafio conta no máximo uma vez por partida.
+-- Quatro desafios que valem uma vez só dão também uma peça conhecida: nada que o
+-- baú não dê. Antes de ter placar, moeda ou troca, a luta precisa rodar no servidor.
 
 local Config = require("./Config")
 
@@ -43,9 +43,11 @@ export type Challenge = {
 	goal: number,
 	ready: boolean, -- pode confirmar
 	xp: number,
+	item: string?, -- peça garantida (id de Outfits), se houver
+	rarity: string?,
 }
--- `item` é o id de uma peça de Outfits. Nenhum desafio dá peça por enquanto.
-export type Reward = { xp: number, item: string? }
+-- `item` é o id de uma peça de Outfits; `mission`, o nível em que ela sai.
+export type Reward = { xp: number, item: string?, rarity: string?, mission: number }
 export type NewRecord = { time: boolean, letter: boolean, first: boolean }
 
 type Def = {
@@ -55,7 +57,8 @@ type Def = {
 	goal: number?, -- com meta, `count` soma partida a partida, mesmo perdendo
 	count: ((run: Run) -> number)?,
 	test: ((run: Run) -> boolean)?,
-	item: string?,
+	item: string?, -- peça garantida; só em desafio que vale uma vez
+	rarity: string?,
 }
 
 local ACTIVE, NORMALS = 3, 2
@@ -122,6 +125,8 @@ local NORMAL: { Def } = {
 		id = "cogumelos40",
 		xp = 50,
 		text = say("Derrote 40 cogumelos"),
+		item = "guardia_luvas",
+		rarity = "raro",
 		goal = 40,
 		count = kills("cogumelo"),
 	},
@@ -160,12 +165,21 @@ local NORMAL: { Def } = {
 		goal = 25,
 		count = kills("guaxinim"),
 	},
-	{ id = "notaA", xp = 50, text = say("Vença com nota A ou melhor"), test = grade("A") },
+	{
+		id = "notaA",
+		xp = 50,
+		text = say("Vença com nota A ou melhor"),
+		test = grade("A"),
+		item = "guardia_arma",
+		rarity = "epico",
+	},
 	{ id = "combo80", xp = 50, text = say("Faça um combo de 80"), test = combo(80) },
 	{
 		id = "chefe5",
 		xp = 60,
 		text = say("Derrote o chefe 5 vezes"),
+		item = "asas_folha",
+		rarity = "epico",
 		goal = 5,
 		count = wins,
 	},
@@ -181,6 +195,8 @@ local NORMAL: { Def } = {
 		id = "vida0",
 		xp = 60,
 		text = say("Vença sem perder vida"),
+		item = "guardia_capa",
+		rarity = "epico",
 		test = function(run)
 			return run.won and run.livesLost == 0
 		end,
@@ -304,6 +320,8 @@ local function show(state: State, def: Def, mission: number): Challenge
 		goal = goal,
 		ready = at ~= nil,
 		xp = xpFor(def, at or mission),
+		item = def.item,
+		rarity = def.rarity,
 	}
 end
 
@@ -368,7 +386,7 @@ function Missions.claim(state: State, id: unknown): Reward?
 	else
 		state.claimed[def.id] = true
 	end
-	return { xp = xpFor(def, at), item = def.item }
+	return { xp = xpFor(def, at), item = def.item, rarity = def.rarity, mission = at }
 end
 
 -- Guarda melhor tempo e melhor nota da missão. Só vitória conta.

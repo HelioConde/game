@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 local CameraRig = require("./CameraRig")
 local Controls = require("./Controls")
 local Doll = require("./Doll")
+local Echo = require("./Echo")
 local Fx = require("./Fx")
 local Gate = require("./Gate")
 local Guide = require("./Guide")
@@ -36,10 +37,8 @@ local CYAN = Color3.fromRGB(120, 220, 255)
 local TEAL = Color3.fromRGB(34, 132, 154)
 
 local SHOTS: { [string]: { size: Vector3, color: Color3 } } = {
-	arrow = { size = Vector3.new(2.6, 0.28, 0.28), color = Color3.fromRGB(255, 244, 200) },
-	strong = { size = Vector3.new(3.4, 0.5, 0.5), color = Color3.fromRGB(255, 190, 70) },
-	pierce = { size = Vector3.new(6, 1.4, 0.6), color = Color3.fromRGB(110, 230, 255) },
-	rain = { size = Vector3.new(3, 0.35, 0.35), color = Color3.fromRGB(150, 240, 255) },
+	arrow = { size = Vector3.new(1.5, 0.3, 0.3), color = Color3.fromRGB(230, 255, 255) },
+	strong = { size = Vector3.new(2.2, 0.5, 0.5), color = Color3.fromRGB(255, 232, 150) },
 	stone = { size = Vector3.new(1.1, 1.1, 1.1), color = Color3.fromRGB(255, 120, 90) },
 	fruit = { size = Vector3.new(2, 2, 2), color = Color3.fromRGB(255, 70, 70) },
 }
@@ -213,6 +212,9 @@ local function finish()
 	setMode("over")
 end
 
+local echoed = 0 -- monstro cujo próximo golpe é uma repetição
+local chorus = 0 -- quantas vozes já soaram: cada uma num tom
+
 local function handle(e: Dungeon.Event)
 	local at = Vector3.new(e.x, e.y, 0)
 	if e.kind == "hit" then
@@ -221,7 +223,9 @@ local function handle(e: Dungeon.Event)
 		if doll then
 			Doll.flash(doll)
 		end
-		Hud.damage(at, e.amount, e.tag)
+		-- o golpe repetido avisa antes e chega como um golpe comum: aqui ganha a cor dele
+		Hud.damage(at, e.amount, if echoed == e.id then "echo" else e.tag)
+		echoed = 0
 		CameraRig.shake(if big then 0.7 else 0.15)
 	elseif e.kind == "impact" then
 		Fx.hit(e.tag, at, e.amount)
@@ -229,10 +233,15 @@ local function handle(e: Dungeon.Event)
 		-- parou de sentir as flechas: hora de esquivar
 		Fx.spark(at, true, RED)
 		Fx.sound("alert")
-	elseif e.kind == "crit" then
-		Hud.callout("CRÍTICO!", RED)
-	elseif e.kind == "double" then
-		Hud.callout("ATAQUE DUPLO!", CYAN)
+	elseif e.kind == "note" then
+		Echo.note(e.amount)
+	elseif e.kind == "echo" then
+		Echo.pulse(at, tonumber(e.tag) or 1)
+		echoed = e.id
+	elseif e.kind == "chorus" then
+		chorus += 1
+		Echo.chorus(at, e.amount, chorus)
+		CameraRig.shake(0.5)
 	elseif e.kind == "notice" then
 		Hud.notice(e.id)
 	elseif e.kind == "kill" then
@@ -278,7 +287,7 @@ local function handle(e: Dungeon.Event)
 		Fx.sound("good")
 		Fx.spark(at, false, CYAN)
 	elseif e.kind == "skill" then
-		Fx.skill(e.amount, at, d.hero.dir)
+		Echo.pluck(at)
 		CameraRig.shake(0.4 * e.amount)
 	elseif e.kind == "swing" or e.kind == "shoot" then
 		Fx.sound("shoot")
@@ -550,6 +559,12 @@ local ARROW_Y, LIFT_FADE = 2.6, 10 -- altura do tiro nas regras; distância até
 local firstX: { [number]: number } = {}
 local muzzleLift = 0
 
+local function liftOf(s: Dungeon.Shot): number
+	local from = firstX[s.id] or s.x
+	firstX[s.id] = from
+	return if s.friendly then muzzleLift * math.max(0, 1 - math.abs(s.x - from) / LIFT_FADE) else 0
+end
+
 local function drawExtras()
 	table.clear(seen)
 	for _, s in d.shots do
@@ -557,12 +572,10 @@ local function drawExtras()
 		local part = extra(s.id, look.size, look.color)
 		-- as regras soltam a flecha mais baixo que a mão do arco: aqui ela sai da mão e
 		-- desce até a altura de verdade nos primeiros studs
-		local from = firstX[s.id] or s.x
-		firstX[s.id] = from
-		local lift = 0
-		if s.friendly and s.kind ~= "rain" then
-			lift = muzzleLift * math.max(0, 1 - math.abs(s.x - from) / LIFT_FADE)
+		if s.kind == "wave" then
+			continue -- quem desenha a onda é o Echo
 		end
+		local lift = liftOf(s)
 		part.CFrame = CFrame.new(s.x, s.y + lift, 1.5) * CFrame.Angles(0, 0, math.atan2(s.vy, s.vx))
 	end
 	for _, p in d.potions do
@@ -633,6 +646,7 @@ local function draw(dt: number)
 		end
 	end
 	drawExtras()
+	Echo.update(d, dt, liftOf)
 
 	-- aviso das raízes: o chão inteiro pisca antes
 	roots.Transparency = if danger then 0.35 + 0.35 * math.sin(clock * 24) else 1
@@ -717,6 +731,7 @@ end
 
 function Game.start()
 	Fx.start()
+	Echo.start()
 	World.build()
 	Hud.start()
 	Controls.start()

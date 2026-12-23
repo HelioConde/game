@@ -4,8 +4,10 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Collection = require("./Collection")
 local Loot = require("./Loot")
 local Missions = require("./Missions")
+local Titles = require("./Titles")
 
 -- O que o jogador vê do próprio progresso. É uma cópia: mudar aqui não muda nada
 -- no servidor.
@@ -26,6 +28,10 @@ export type View = {
 	record: Missions.NewRecord, -- também da última partida aceita
 	records: { [string]: Missions.Record }, -- missão (em texto) -> melhor tempo e nota
 	challenges: Missions.State, -- de onde saem as linhas de qualquer dificuldade
+	-- Para as telas: SaveClient.titles() e SaveClient.collection()
+	titles: Titles.State,
+	collection: Collection.State,
+	newTitles: { string }, -- ganhos na última partida aceita ou no último prêmio
 }
 
 local FOLDER = "Mensagens"
@@ -34,6 +40,9 @@ local Remotes = {
 	RUN_START = "InicioPartida", -- (missão)
 	RUN_END = "FimPartida", -- (venceu, sala, mortes, rank, Missions.Run)
 	CLAIM = "Receber", -- (id do desafio)
+	COLLECT = "ReceberConjunto", -- (nome do conjunto)
+	TITLE = "Titulo", -- (id ou nil para esconder)
+	ROOM = "Sala", -- (número da sala): só para as medições
 	EQUIP = "Equipar", -- (uid)
 	LOOK = "Visual", -- (espaço, uid ou nil)
 	PROFILE = "Perfil", -- servidor -> aparelho: View
@@ -49,6 +58,9 @@ function Remotes.create(): { [string]: RemoteEvent }
 			Remotes.RUN_START,
 			Remotes.RUN_END,
 			Remotes.CLAIM,
+			Remotes.COLLECT,
+			Remotes.TITLE,
+			Remotes.ROOM,
 			Remotes.EQUIP,
 			Remotes.LOOK,
 			Remotes.PROFILE,
