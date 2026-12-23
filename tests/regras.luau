@@ -1,0 +1,599 @@
+--!nocheck
+-- Regras que não podem quebrar. Roda sozinho no começo de tests/sim.
+local Config = require("../src/shared/Config")
+local Dungeon = require("../src/shared/Dungeon")
+local Progress = require("../src/shared/Progress")
+
+local STEP = Config.STEP
+local LAST = Dungeon.ROOMS
+
+-- Sala de treino: sem ondas novas; `list` = { { tipo, distância da heroína, altura } }
+local function arena(list, area, x)
+	local d = Dungeon.new(1, Progress.new(), 5)
+	d.area, d.started = area or 1, true
+	d.hero.x = x or (d.area - 1) * 80 + 40
+	for _, one in list do
+		local m = {
+			x = d.hero.x + one[2],
+			y = one[3] or 0,
+			vx = 0,
+			vy = 0,
+			air = false,
+			drop = 0,
+			id = 1000 + #d.mobs,
+			kind = one[1],
+			dir = -1,
+			hp = 1e6,
+			maxHp = 1e6,
+			damage = 1,
+			state = "walk",
+			t = 0,
+			dur = 0,
+			hitBy = 0,
+			struck = false,
+			move = "smash",
+			moving = false,
+			juggle = 0,
+			summoned = true,
+			armor = 0,
+			calm = 0,
+			thrown = 0,
+		}
+		table.insert(d.mobs, m)
+	end
+	return d
+end
+
+-- Avança `seconds`; `act(inp, i, d)` aperta botões e `seen(evento, d)` olha o que houve.
+local function go(d, seconds, act, seen)
+	for i = 1, math.floor(seconds / STEP + 0.5) do
+		local inp = Dungeon.noInput()
+		if act then
+			act(inp, i, d)
+		end
+		Dungeon.step(d, inp, STEP)
+		for _, e in d.events do
+			if seen then
+				seen(e, d)
+			end
+		end
+		table.clear(d.events)
+	end
+end
+
+local function count(kind, tag)
+	local n = { value = 0 }
+	return n,
+		function(e)
+			if e.kind == kind and (tag == nil or e.tag == tag) then
+				n.value += 1
+			end
+		end
+end
+
+-- Segurar e soltar o ataque dispara o especial do nível carregado
+for want, holdFor in { 0.8, 1.2, 1.7 } do
+	local d = arena({ { "geleca", 38 } })
+	d.hero.mana = 300
+	local cast = 0
+	go(d, 3, function(inp, i)
+		inp.attack, inp.hold = i == 1, i / 60 < holdFor
+		d.hero.inv = 1
+	end, function(e)
+		if e.kind == "skill" then
+			cast = e.amount
+		end
+	end)
+	assert(cast == want, `segurar {holdFor}s soltou nível {cast}, esperado {want}`)
+end
+
+-- Esquiva ainda em recarga não pode jogar fora a carga
+do
+	local d = arena({ { "geleca", 38 } })
+	d.hero.mana = 300
+	go(d, 1.2, function(inp, i)
+		inp.hold = true
+		d.hero.dashCd = 1
+		inp.dash = i == 60
+	end)
+	assert(d.hero.state == "charge" and d.hero.charge > 1.5, "esquiva em recarga cancelou a carga")
+end
+
+-- Raízes do chefe: prendem quem está no chão, erram quem pula
+for _, jump in { false, true } do
+	local d = arena({ { "chefe", 40 } }, LAST, (LAST - 1) * 80 + 10)
+	local boss = d.mobs[1]
+	boss.state, boss.move, boss.dur = "windup", "roots", 0.5
+	local caught = false
+	go(d, 0.75, function(inp, i)
+		inp.jump = jump and i == 22
+		caught = caught or d.hero.rooted
+	end)
+	assert(caught == not jump, "raízes não respeitam o pulo")
+end
+
+-- Presa nas raízes ela não pode apanhar: não teria como desviar
+do
+	local d = arena({ { "chefe", 40 }, { "geleca", 5 } }, LAST, (LAST - 1) * 80 + 10)
+	d.mobs[1].state, d.mobs[1].move, d.mobs[1].dur = "windup", "roots", 0.1
+	go(d, 1.6, function(_, _, dd)
+		local slime = dd.mobs[2]
+		slime.x, slime.dir = dd.hero.x + 1, -1
+		if dd.hero.state == "hurt" then
+			slime.state, slime.t, slime.dur, slime.struck = "strike", 0, 0.3, false
+			assert(dd.hero.hurts <= 1, "apanhou presa nas raízes")
+		end
+	end)
+	assert(d.hero.hurts >= 1, "raízes não acertaram")
+end
+
+-- Botão apertado durante o congelamento do impacto não se perde
+do
+	local d = arena({ { "geleca", 20 } })
+	d.freeze = 0.3
+	local n, seen = count("swing")
+	go(d, 0.5, function(inp, i)
+		inp.attack = i == 1
+	end, seen)
+	assert(n.value == 1, "aperto perdido no congelamento")
+end
+
+-- Pausa no impacto: só finalizador, crítico e especial, uma por golpe, nunca no chefe
+for _, kind in { "geleca", "chefe" } do
+	local d = arena({ { kind, 14 } })
+	d.mobs[1].state, d.mobs[1].dur, d.mobs[1].x = "rest", 99, 54
+	local stops, swing = {}, ""
+	go(d, 3, function(inp, i)
+		inp.attack = i % 6 == 0 and i < 100
+		if kind == "geleca" then
+			d.mobs[1].x, d.mobs[1].juggle = 54, 0
+		end
+	end, function(e)
+		if e.kind == "swing" then
+			swing = e.tag
+		elseif e.kind == "freeze" then
+			table.insert(stops, swing)
+			assert(e.tag == "hit" and e.amount >= 0.09 and e.amount <= 0.18, "pausa fora da faixa")
+		end
+	end)
+	for _, name in stops do
+		assert(name == "g5" or name == "g1", `golpe comum congelou: {name}`)
+	end
+	assert(if kind == "chefe" then #stops == 0 else #stops >= 1, `{kind}: {#stops} pausas`)
+end
+
+-- Especial: mundo parado e nenhum dano durante a pose; só depois sai a flecha
+for level, least in { 0.35, 0.45, 0.6 } do
+	local d = arena({ { "geleca", 8 }, { "geleca", 1 } })
+	d.mobs[2].state, d.mobs[2].dur = "strike", 0.3 -- ia acertar no meio da pose
+	d.hero.mana = 300
+	local stopped, before, hits, after = 0, nil, 0, 0
+	go(d, 3, function(inp, i, dd)
+		inp.skill = if i == 1 then level else 0
+		if dd.freezeKind == "skill" then
+			stopped += STEP
+			local now = `{dd.time} {dd.mobs[1].x} {dd.mobs[1].t} {dd.hero.hp} {#dd.shots}`
+			before = before or now
+			assert(now == before, "o mundo andou durante a pose")
+			assert(hits == 0, "dano antes da pose acabar")
+			assert(dd.freeze <= dd.freezeDur, "duração da parada errada")
+		end
+		if dd.hero.state == "attack" and dd.freeze <= 0 then
+			after += STEP
+		end
+	end, function(e)
+		if e.kind == "hit" then
+			hits += 1
+		end
+	end)
+	assert(math.abs(stopped - least) < 0.05, `especial {level} parou {stopped}s`)
+	assert(hits > 0, `especial {level} não acertou`)
+	assert(after < 1.5, `especial {level} dura demais`)
+end
+
+-- Toque antes do golpe sair não fica guardado para o próximo
+do
+	local d = arena({ { "chefe", 20 } })
+	d.mobs[1].state, d.mobs[1].dur = "rest", 99
+	local n, seen = count("swing")
+	go(d, 1, function(inp, i)
+		inp.attack = i == 1 or i == 4
+	end, seen)
+	assert(n.value == 1, "toque adiantado foi guardado")
+end
+
+-- Crítico: correr no meio do combo + ataque. Duplo: correr no último golpe + ataque
+for _, case in { { "crit", 1 }, { "double", 5 }, { "", 0 } } do
+	for _, side in { 1, -1 } do
+		local d = arena({ { "chefe", 14 } })
+		d.mobs[1].state, d.mobs[1].dur = "rest", 99
+		local shots, dashed, hits, got, wait = 0, false, {}, 0, 0
+		go(d, 3, function(inp)
+			wait -= 1
+			if shots < case[2] then
+				inp.attack = true
+			elseif not dashed and (case[2] == 0 or d.hero.tick > 0) then
+				inp.dash, inp.x, dashed, wait = true, side, true, 7
+			elseif dashed and wait == 0 then
+				inp.attack = true
+			end
+			d.hero.inv = 1
+		end, function(e)
+			if e.kind == "swing" then
+				shots += 1
+				hits[shots] = e.tag
+			elseif e.kind == case[1] then
+				got += 1
+			end
+		end)
+		local want = if side > 0 then "d1" else "d2"
+		local at = case[2] + 1
+		assert(hits[at] == want, `esperava {want}, saiu {hits[at]}`)
+		if case[1] == "" then
+			assert(#hits == 1, "corrida comum deu golpe a mais")
+		else
+			assert(got == 1, `{case[1]} saiu {got} vezes`)
+			assert(
+				#hits == at + (if case[1] == "double" then 1 else 0),
+				`{case[1]}: {#hits} golpes`
+			)
+		end
+	end
+end
+
+-- Cada monstro percebe a heroína uma vez, e só de perto ou apanhando
+do
+	local d = Dungeon.new(1, Progress.new(), 5)
+	local seenBy, far = {}, 0
+	go(d, 8, function()
+		d.hero.inv = 1
+	end, function(e)
+		if e.kind == "notice" then
+			seenBy[e.id] = (seenBy[e.id] or 0) + 1
+			far = math.max(far, math.abs(e.x - d.hero.x))
+		end
+	end)
+	local n = 0
+	for _, times in seenBy do
+		assert(times == 1, "percebeu duas vezes")
+		n += 1
+	end
+	assert(n == 3 and far < Config.NOTICE + 1, `{n} perceberam, a {far}`)
+end
+
+-- Pulo duplo: sobe mais que o simples e não renova os tiros
+do
+	local top = {}
+	for n = 1, 2 do
+		local d = arena({ { "chefe", 38 } }, 1, 40)
+		d.platforms = {}
+		d.mobs[1].state, d.mobs[1].dur, top[n] = "rest", 99, 0
+		go(d, 2, function(inp, i)
+			inp.jump = i == 1 or (n == 2 and i == 26)
+			top[n] = math.max(top[n], d.hero.y)
+		end)
+	end
+	assert(top[1] > 9.1 and top[1] < 10.5, `pulo simples {top[1]}`)
+	assert(top[2] > 14 and top[2] < 18, `pulo duplo {top[2]}`)
+end
+
+-- Pular sem parar não é escudo: os monstros pulam atrás
+for _, kind in { "geleca", "cogumelo", "guaxinim", "chefe" } do
+	local area = if kind == "chefe" then LAST else 1
+	local hurts = 0
+	for _, rhythm in { 18, 24, 31, 40 } do
+		local d = arena({ { kind, 6 } }, area, (area - 1) * 80 + 40)
+		d.platforms = {}
+		go(d, 25, function(inp, i)
+			inp.jump = i % rhythm == 0
+			d.hero.hp = d.hero.maxHp
+		end)
+		hurts += d.hero.hurts
+	end
+	assert(hurts >= 6, `{kind} acertou só {hurts} vezes quem não para de pular`)
+end
+
+-- Flecha perfurante atravessa a fila e acerta cada um uma vez só
+do
+	local d = arena({ { "geleca", 8 }, { "geleca", 13 }, { "cogumelo", 18 }, { "geleca", 23 } })
+	d.hero.mana = 100
+	local hits = {}
+	go(d, 1, function(inp, i)
+		inp.skill = if i == 1 then 2 else 0
+		d.hero.mana = if i == 1 then 200 else d.hero.mana
+		d.hero.inv = 1
+	end, function(e)
+		if e.kind == "hit" then
+			hits[e.id] = (hits[e.id] or 0) + 1
+		end
+	end)
+	local total = 0
+	for _, n in hits do
+		assert(n == 1, "perfurante acertou o mesmo monstro duas vezes")
+		total += 1
+	end
+	assert(total == 4, `perfurante acertou {total} de 4`)
+	assert(d.hero.mana < 10, "especial devolveu mana")
+end
+
+-- Nenhuma flecha passa de 34 studs; a chuva cobre só a tela
+do
+	local d = arena({ { "guaxinim", 38 } })
+	d.mobs[1].state, d.mobs[1].dur = "rest", 99
+	d.hero.mana = 300
+	local n, seen = count("hit")
+	go(d, 4, function(inp, i)
+		inp.attack = i % 12 == 0
+		inp.skill = if i == 1 then 2 elseif i == 90 then 1 else 0
+		d.hero.x = 40
+	end, seen)
+	assert(n.value == 0, "acertou fora da tela")
+end
+
+-- Combo: cinco apertos; o quarto solta duas flechas
+do
+	local d = arena({ { "chefe", 20 } })
+	d.mobs[1].state, d.mobs[1].dur = "rest", 99
+	local names, n, seen = {}, count("hit")
+	go(d, 1.8, function(inp)
+		inp.attack = #names < 5
+	end, function(e)
+		seen(e)
+		if e.kind == "swing" then
+			table.insert(names, e.tag)
+		end
+	end)
+	assert(
+		table.concat(names, " ") == "g1 g2 g3 g4 g5",
+		"combo errado: " .. table.concat(names, " ")
+	)
+	assert(n.value == 6, `combo acertou {n.value}, esperado 6`)
+end
+
+-- Chute de perto, chute deslizante indo para cima, tiro em fuga saindo de perto
+for want, case in { kick = { 1.5, 0 }, d1 = { 14, 1 }, d2 = { 6, -1 } } do
+	local d = arena({ { "geleca", case[1] } })
+	d.mobs[1].state, d.mobs[1].dur = "rest", 99
+	local first
+	go(d, 0.6, function(inp, i)
+		inp.x = case[2]
+		inp.dash = i == 1 and case[2] ~= 0
+		inp.attack = i == 8
+		d.hero.inv = 1
+	end, function(e)
+		if e.kind == "swing" then
+			first = first or e
+		end
+	end)
+	assert(first and first.tag == want, `esperava {want}, saiu {first and first.tag}`)
+	assert(d.mobs[1].hp < 1e6, `{want} não acertou`)
+end
+
+-- Desviar vence o combo: apertar pulo ou corrida no meio da rajada sai logo
+for _, act in { "jump", "dash" } do
+	for at = 10, 70, 3 do
+		local d = arena({ { "chefe", 20 } })
+		d.mobs[1].state, d.mobs[1].dur = "rest", 99
+		local pressed, out = 0, nil
+		go(d, 1.6, function(inp, i)
+			inp.attack = true
+			inp[act] = i == at
+			pressed = if i == at then d.time else pressed
+		end, function(e)
+			if e.kind == act then
+				out = out or d.time - pressed
+			end
+		end)
+		assert(
+			out and out < 0.12,
+			`{act} engolido pelo combo (aperto no passo {at}, saiu em {out}s)`
+		)
+	end
+end
+
+-- Recuar segurando para longe continua mirando em quem persegue
+do
+	local d = arena({ { "geleca", 15 } })
+	go(d, 0.4, function(inp, i)
+		inp.x, inp.attack = -1, i == 1
+	end)
+	assert(d.hero.x < 40 and d.mobs[1].hp < 1e6, "não dá para recuar atirando")
+end
+
+-- Sem combo infinito: por mais que apanhe, o monstro sempre volta a atacar
+for _, kind in { "geleca", "cogumelo", "guaxinim" } do
+	for _, gap in { 1, 3, 8, 11, 14, 18, 24 } do -- ritmo dos apertos, em passos
+		for _, style in { "chão", "ar", "corrida" } do
+			local d = arena({ { kind, 6 } })
+			local quiet, worst, stuck, locked = 0, 0, 0, 0
+			go(d, 25, function(inp, i, dd)
+				local h, m = dd.hero, dd.mobs[1]
+				h.inv, h.hp, h.mana = 1, h.maxHp, 0
+				local dx = m.x - h.x
+				inp.attack = i % gap == 0
+				inp.x = if math.abs(dx) > (if style == "chão" then 12 else 4)
+					then math.sign(dx)
+					else 0
+				inp.jump = style == "ar" and i % 20 == 0
+				inp.dash = style == "corrida" and i % 41 == 0
+				quiet = if m.state == "windup" and m.t > 0.4 then 0 else quiet + STEP
+				worst = math.max(worst, quiet)
+				stuck = if m.state == "stun" then stuck + STEP else 0
+				locked = math.max(locked, stuck)
+			end)
+			assert(locked < 3, `{kind} ficou {locked}s cambaleando ({style}, ritmo {gap})`)
+			-- quem está sempre pulando sai do alcance deles: aí demora mais
+			local most = if style == "ar" then 15 else 9
+			assert(worst < most, `{kind} ficou {worst}s sem atacar ({style}, ritmo {gap})`)
+		end
+	end
+end
+
+-- Especiais não dão invencibilidade sem fim, nem no meio de um bando
+do
+	local pack = {}
+	for i = 1, 6 do
+		table.insert(pack, { "geleca", (if i % 2 == 0 then 1 else -1) * (4 + i * 2) })
+	end
+	for level = 1, 3 do
+		local d = arena(pack)
+		local safe, total = 0, 0
+		go(d, 40, function(inp, i, dd)
+			local h = dd.hero
+			h.hp = h.maxHp
+			inp.attack = i % 9 == 0
+			inp.skill = if h.mana >= level * 100 then level else 0
+			total += 1
+			if h.state == "attack" and Config.ATTACKS[h.atk].inv then
+				safe += 1
+			end
+		end)
+		assert(
+			safe / total < 0.35,
+			`especial {level} deixou invencível {safe / total * 100}% do tempo`
+		)
+	end
+end
+
+-- Não dá para morar no ar: três tiros até pousar
+do
+	local d = arena({ { "chefe", 6 } })
+	d.mobs[1].state, d.mobs[1].dur = "rest", 99
+	local up, longest, shots, most = 0, 0, 0, 0
+	go(d, 20, function(inp, i, dd)
+		inp.attack, inp.jump, inp.dash = i % 7 == 0, i % 25 == 0, i % 45 == 0
+		up = if dd.hero.air then up + STEP else 0
+		shots = if dd.hero.air then shots else 0
+		longest = math.max(longest, up)
+	end, function(e)
+		if e.kind == "swing" and string.sub(e.tag, 1, 1) == "a" then
+			shots += 1
+			most = math.max(most, shots)
+		end
+	end)
+	assert(longest < 4, `ficou {longest}s no ar`)
+	assert(most <= Config.AIR_SHOTS, `{most} tiros sem pousar`)
+end
+
+-- Todos do bando têm sua vez de atacar, também os atiradores
+do
+	local d = arena({
+		{ "geleca", -20 },
+		{ "geleca", -14 },
+		{ "cogumelo", -9 },
+		{ "geleca", 9 },
+		{ "cogumelo", 14 },
+		{ "geleca", 20 },
+		{ "guaxinim", 28 },
+		{ "guaxinim", -28 },
+	})
+	local turns = {}
+	go(d, 25, function(_, _, dd)
+		dd.hero.inv, dd.hero.x = 1, 40
+	end, function(e)
+		if e.kind == "warn" then
+			turns[e.id] = true
+		end
+	end)
+	for _, m in d.mobs do
+		assert(turns[m.id], `{m.kind} {m.id} nunca atacou`)
+	end
+end
+
+-- Plataforma não é esconderijo, e ninguém fica preso em cima dela
+do
+	local d = arena({ { "geleca", 14 } }, 1, 50)
+	d.hero.y = 8
+	local n, seen = count("warn")
+	go(d, 6, function()
+		d.hero.inv = 1
+	end, seen)
+	assert(n.value > 0 and d.hero.y == 8, "monstro não sobe atrás da heroína")
+	d = arena({ { "cogumelo", 1, 8 } }, 1, 50)
+	n, seen = count("warn")
+	go(d, 6, function()
+		d.hero.inv = 1
+	end, seen)
+	assert(n.value > 0, "monstro preso em cima da plataforma")
+	-- atirador e chefe alcançam quem está lá em cima
+	for _, case in
+		{
+			{ "guaxinim", 20, 1, 50, 8 },
+			{ "chefe", 40, LAST, (LAST - 1) * 80 + 18, 9 },
+			{ "chefe", 0, LAST, (LAST - 1) * 80 + 18, 9 },
+		}
+	do
+		d = arena({ { case[1], case[2] } }, case[3], case[4])
+		d.hero.y = case[5]
+		go(d, 12)
+		assert(d.hero.hurts > 0, `{case[1]} não alcança a plataforma`)
+	end
+end
+
+-- Atirador em cima da plataforma não trava a sala: desce se ela não o alcança
+do
+	local d = arena({ { "guaxinim", 0, 13 } }, 4, 3 * 80 + 62)
+	go(d, 12, function()
+		d.hero.inv = 1
+	end)
+	assert(d.mobs[1].y == 0, "atirador ficou fora do alcance para sempre")
+end
+
+-- Descer da plataforma atravessa; subir por baixo pousa nela
+do
+	local d = arena({ { "chefe", 28 } }, 1, 50)
+	d.mobs[1].state, d.mobs[1].dur = "rest", 99
+	go(d, 1.2, function(inp, i)
+		inp.jump = i == 1
+	end)
+	assert(d.hero.y == 8, "não pousou na plataforma")
+	go(d, 1, function(inp, i)
+		inp.jump, inp.down = i == 1, true
+	end)
+	assert(d.hero.y == 0, "não desceu da plataforma")
+end
+
+-- Poção não some quando a vida está cheia
+do
+	local d = arena({ { "geleca", 39 } })
+	table.insert(
+		d.potions,
+		{ x = 40, y = 0, vx = 0, vy = 0, air = false, drop = 0, id = 1, life = 12 }
+	)
+	go(d, 0.2)
+	assert(#d.potions == 1, "poção desperdiçada com a vida cheia")
+	d.hero.hp = 50
+	go(d, 0.2)
+	assert(#d.potions == 0 and d.hero.hp == 65, "poção não curou")
+end
+
+-- Passar de sala não arrasta corpos, projéteis nem poções
+do
+	local d = arena({ { "geleca", 3 } }, 1, 77)
+	local m = d.mobs[1]
+	m.state, m.dur, m.hp, d.wave = "dead", 0.4, 0, 2
+	go(d, 0.3, function(inp, i)
+		inp.x, inp.dash = 1, i == 2
+	end)
+	assert(d.area == 2, "não passou de sala")
+	for _, other in d.mobs do
+		assert(other.id ~= m.id, "corpo atravessou para a sala seguinte")
+	end
+end
+
+-- Morrer com vida sobrando volta inteira e protegida; sem vida, acaba
+do
+	local d = arena({ { "geleca", 1 } })
+	for left = Config.LIVES - 1, 0, -1 do
+		d.hero.hp, d.hero.inv = 1, 0
+		d.mobs[1].x, d.mobs[1].state, d.mobs[1].t, d.mobs[1].dur, d.mobs[1].struck =
+			d.hero.x, "strike", 0, 0.3, false
+		go(d, 0.2)
+		assert(d.hero.state == "dead" and d.hero.lives == left, "não morreu direito")
+		go(d, 3.6)
+		assert(d.lost == (left == 0), "derrota na hora errada")
+		assert(left == 0 or d.hero.hp > 0 and d.hero.state ~= "dead", "não reviveu")
+	end
+end
+
+return true

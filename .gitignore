@@ -1,0 +1,6 @@
+*.rbxl
+*.rbxlx
+*.lock
+sourcemap.json
+roblox.yml
+docs/referencias/

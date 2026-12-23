@@ -1,0 +1,31 @@
+{
+  "name": "Aventura",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
+    "ServerScriptService": { "Server": { "$path": "src/server" } },
+    "StarterPlayer": {
+      "$properties": {
+        "EnableMouseLockOption": false,
+        "DevComputerMovementMode": "Scriptable",
+        "DevTouchMovementMode": "Scriptable"
+      },
+      "StarterPlayerScripts": { "Client": { "$path": "src/client" } }
+    },
+    "StarterGui": {
+      "$properties": { "ScreenOrientation": "LandscapeSensor" }
+    },
+    "Players": { "$properties": { "CharacterAutoLoads": false } },
+    "Workspace": { "$properties": { "StreamingEnabled": false } },
+    "Lighting": {
+      "$properties": {
+        "Ambient": [0.55, 0.52, 0.62],
+        "OutdoorAmbient": [0.62, 0.6, 0.7],
+        "Brightness": 2.2,
+        "ClockTime": 13.5,
+        "GeographicLatitude": 20,
+        "GlobalShadows": true
+      }
+    }
+  }
+}
