@@ -80,3 +80,6 @@ A camada da frente nunca pode esconder inimigo, tiro, aviso de golpe ou botão. 
 - Antes de mexer nas habilidades: entender a árvore da Season 3. Estudo e proposta em [ARVORE.md](ARVORE.md).
 - **Tema aprovado: música** (Arqueira do Eco). O dono gostou da ideia. Passo 1 autorizado como protótipo para ver em vídeo: notas e as 3 habilidades grátis. A árvore completa (ups, limite, composições) espera a conclusão final dele.
 - Pedido dele para a árvore: **4 ups em cada item, com limite de pontos** para pensar bem no que melhorar, e **composições diferentes**.
+
+## História da Lia, contada pelo dono
+- Mundo élfico que ama música; sem flechas numa caçada, puxou a corda vazia e a vibração virou uma flecha sonora; foi abençoada por um dos deuses da música. Texto e consequências em [HISTORIA.md](HISTORIA.md).
