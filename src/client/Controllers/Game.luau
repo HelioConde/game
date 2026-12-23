@@ -747,6 +747,7 @@ local function draw(dt: number)
 		charge = if h.state == "charge" then h.charge else 0,
 		blink = h.inv > 0 and h.state == "idle",
 		aim = h.aim,
+		mood = if mode == "over" and d.won then "vitoria" else nil,
 	}, dt)
 
 	table.clear(seen)
@@ -827,6 +828,7 @@ local function drawIdle(x: number, dir: number, moving: boolean, dt: number)
 		charge = 0,
 		blink = false,
 		aim = 0,
+		mood = "calmo",
 	}, dt)
 	World.update(CameraRig.update(x, 0, 0, Camp.LENGTH, dt), dt)
 end
