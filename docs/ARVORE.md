@@ -1,6 +1,6 @@
 # Árvore de habilidades: estudo e proposta
 
-**Situação: proposta, esperando o dono aprovar.**
+**Situação: em análise pelo dono. Nada está decidido e nada vai para o código antes de ele dar a conclusão final.** Desenhos: docs/fotos/arvore-previa.png e habilidades-previa.png.
 
 ## Como funciona no Grand Chase
 Fontes: dados da arqueira no estudo do dono (versão Classic) e [wiki](https://grandchase.fandom.com/wiki/Skill_Tree). **Não confirmado:** se os números eram estes exatos na Season 3. Um [guia brasileiro de 2010](http://chaos-grandchase.blogspot.com/2010/12/guia-skill-tree-jin.html) já descreve o mesmo sistema, com 35 pontos por classe.

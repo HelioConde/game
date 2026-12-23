@@ -449,6 +449,8 @@ return {
 	AIM = 0.46, -- mira automática leve: até uns 25 graus
 	KICK_NEAR = 1.5, -- distância além do corpo do monstro em que o tiro vira chute
 	RAIN_WIDTH = 40,
+	-- DESLIGADO: os golpes da Lia estão sendo redesenhados (regra do dono)
+	GRAB = false,
 	GRAB_NEAR = 2.5, -- distância além do corpo do monstro para agarrar
 	GRAB_TAP = 0.18, -- o ataque tem que vir até este tempo depois do toque para a frente
 	ROOT_TIME = 1, -- preso pelas raízes do chefe
@@ -456,8 +458,11 @@ return {
 	-- Modo campeão: os números que ele multiplica; os golpes novos estão em Dungeon
 	CHAMPION = {
 		UNLOCK = "A", -- nota mínima na mesma dificuldade
-		HP = 1.25,
-		POWER = 1.15,
+		HP = 1.5,
+		-- a força extra cai a cada dificuldade, que já bate mais forte sozinha
+		POWER = 1.95,
+		POWER_DROP = 0.17,
+		POWER_MIN = 1.4,
 		XP = 1.5,
 		SPEED = 1.1,
 		REST = 0.85,

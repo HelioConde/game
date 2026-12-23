@@ -2,7 +2,7 @@
 -- Prova de que todo dano dá para evitar: joga olhando o futuro (a masmorra é
 -- determinística) e, quando vai apanhar, procura um desvio que funcione.
 -- Não usa especiais, que deixam invencível.
---   lune run tests/fuga [missão] [partidas]
+--   lune run tests/fuga [missão] [partidas] [campeao]
 local Config = require("../src/shared/Config")
 local Dungeon = require("../src/shared/Dungeon")
 local Progress = require("../src/shared/Progress")
@@ -90,8 +90,9 @@ local mission, N = tonumber(args[1] or "") or 1, tonumber(args[2] or "") or 2
 local total = 0
 for n = 1, N do
 	local save = Progress.new()
-	save.level = 1 + 3 * (mission - 1)
-	local d = Dungeon.new(mission, save, n * 7919)
+	local champion = args[3] == "campeao"
+	save.level = 1 + 3 * (mission - (if champion then 0 else 1))
+	local d = Dungeon.new(mission, save, n * 7919, { champion = champion })
 	local plan, k, i, hurts, t = nil, 0, 0, 0, 0
 	while not d.won and not d.lost do
 		i += 1

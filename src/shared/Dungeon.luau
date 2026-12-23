@@ -276,6 +276,10 @@ function Dungeon.new(
 	return d
 end
 
+local function championPower(mission: number): number
+	return math.max(CHAMPION.POWER_MIN, CHAMPION.POWER - CHAMPION.POWER_DROP * (mission - 1))
+end
+
 local function spawn(d: Dungeon, kind: string, x: number, y: number)
 	local def = Config.MOBS[kind]
 	local hp =
@@ -293,7 +297,9 @@ local function spawn(d: Dungeon, kind: string, x: number, y: number)
 		hp = hp,
 		maxHp = hp,
 		damage = math.floor(
-			def.damage * Progress.mobPower(d.mission) * (if d.champion then CHAMPION.POWER else 1)
+			def.damage
+				* Progress.mobPower(d.mission)
+				* (if d.champion then championPower(d.mission) else 1)
 		),
 		state = "spawn",
 		t = 0,
@@ -624,7 +630,7 @@ end
 
 local function tryGrab(d: Dungeon): boolean
 	local h = d.hero
-	if h.air or h.tapMob == 0 or h.tapT > Config.GRAB_TAP then
+	if not Config.GRAB or h.air or h.tapMob == 0 or h.tapT > Config.GRAB_TAP then
 		return false
 	end
 	local m = findMob(d, h.tapMob)
@@ -1376,6 +1382,9 @@ local function stepMob(d: Dungeon, m: Mob, dt: number)
 			end
 			m.vx = if math.abs(spot - m.x) > 1.5 then (if spot > m.x then speed else -speed) else 0
 			m.moving = m.vx ~= 0
+			if m.moving then
+				m.dir = if m.vx > 0 then 1 else -1
+			end
 		elseif dist > def.keep + 1 then
 			m.vx, m.moving = m.dir * speed, true
 		elseif def.shoots and dist < def.keep - 6 then

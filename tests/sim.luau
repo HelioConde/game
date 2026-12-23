@@ -5,6 +5,8 @@
 -- comum, 0.9 = jogador bom.
 -- Armadura: nada (padrão), comum, raro, epico ou lendario = conjunto completo
 -- dessa raridade, do nível da missão jogada (o melhor caso possível).
+-- "campeao" em qualquer posição: joga a missão normal até vencer e depois mede a
+-- mesma missão no modo campeão.
 -- Rode uma habilidade por processo, em paralelo.
 -- Os jogadores simulados são gente: enxergam a tela com atraso, decidem poucas
 -- vezes por segundo, deixam passar avisos e erram o tempo do botão.
@@ -57,7 +59,7 @@ local function look(d)
 	end
 	for _, s in d.shots do
 		if not s.friendly then
-			table.insert(v.shots, { id = s.id, x = s.x, y = s.y, vx = s.vx, vy = s.vy })
+			table.insert(v.shots, { id = s.id, x = s.x, y = s.y, vx = s.vx, vy = s.vy, g = s.g })
 		end
 	end
 	for _, p in d.potions do
@@ -99,16 +101,36 @@ local function watch(p, v, h)
 					left - 0.12,
 					if dist > 7 and random() < p.notice then "dash" else "through"
 				)
+			elseif m.move == "charge" and dist < 60 then
+				local arrive = left + math.max(0, dist - 5) / 46
+				plan(p, m.id, arrive - 0.14, if random() < 0.6 then "jump" else "through")
 			elseif m.move == "fruit" then
 				plan(p, m.id, left + dist / 34 - 0.22, "jump")
 			end
-		elseif m.kind ~= "guaxinim" and dist < 17 then
+		elseif m.kind ~= "guaxinim" and m.move ~= "spores" and dist < 17 then
 			plan(p, m.id, left + dist / 90, if random() < 0.55 then "jump" else "through")
 		end
 	end
 	for _, s in v.shots do
 		local key = -s.id
-		if p.plans[key] or (h.x - s.x) * s.vx < 0 then
+		if p.plans[key] then
+			continue
+		end
+		if s.vx == 0 or s.g > 0 then
+			-- cai do céu ou em arco: vê onde vai cair e sai de lado
+			local fall = if s.g > 0
+				then (s.vy + math.sqrt(math.max(0, s.vy * s.vy + 2 * s.g * (s.y - h.y)))) / s.g
+				else (s.y - h.y) / math.max(1, -s.vy)
+			local land = s.x + s.vx * fall
+			if fall - lag < 0.5 and math.abs(land - h.x) < 2.5 then
+				p.plans[key] = "visto"
+				if random() < p.notice then
+					plan(p, key, 0, "step", if land > h.x then -1 else 1)
+				end
+			end
+			continue
+		end
+		if (h.x - s.x) * s.vx < 0 then
 			continue
 		end
 		local eta = math.abs(h.x - s.x) / math.max(10, math.abs(s.vx)) - lag
@@ -253,6 +275,9 @@ local function play(p, d)
 			out.attack = false
 			if todo.act == "jump" then
 				out.jump = true
+			elseif todo.act == "step" then
+				p.moveX, p.think = todo.dir, 0.18 -- um passo para o lado basta
+				out.x = todo.dir
 			else
 				out.dash = true
 				local dir = todo.dir or (if near and near.x < h.x then -1 else 1)
@@ -319,9 +344,9 @@ local function gear(rarity: string, level: number)
 	return sets[key]
 end
 
-local function run(mission, save, skill, seed, plus)
+local function run(mission, save, skill, seed, plus, champion)
 	math.randomseed(seed)
-	local d, p = Dungeon.new(mission, save, seed), human(skill)
+	local d, p = Dungeon.new(mission, save, seed, { champion = champion }), human(skill)
 	local t, banked, deaths = 0, 0, {}
 	local hero = d.hero
 	hero.maxHp += plus.hp
@@ -354,7 +379,12 @@ local function run(mission, save, skill, seed, plus)
 	return d, t, deaths
 end
 
-local args = require("@lune/process").args
+local args = table.clone(require("@lune/process").args)
+local at = table.find(args, "campeao")
+local champion = at ~= nil
+if at then
+	table.remove(args, at)
+end
 local only, N, missions, rarity =
 	tonumber(args[1] or ""),
 	tonumber(args[2] or "") or 24,
@@ -390,6 +420,11 @@ for _, skill in if only then { only } else { 0, 0.5, 0.9 } do
 				}
 			stats[mission] = r
 			local tries, won = 0, false
+			while
+				champion
+				and not run(mission, save, skill, random(1, 1e6), gear(rarity, mission)).won
+			do
+			end
 			while not won do
 				tries += 1
 				assert(tries < 60, `missão {mission} impossível para habilidade {skill}`)
@@ -398,7 +433,8 @@ for _, skill in if only then { only } else { 0, 0.5, 0.9 } do
 					save,
 					skill,
 					n * 7919 + mission * 101 + tries * 977,
-					gear(rarity, mission)
+					gear(rarity, mission),
+					champion
 				)
 				won = d.won
 				if tries == 1 then
@@ -421,7 +457,7 @@ for _, skill in if only then { only } else { 0, 0.5, 0.9 } do
 	end
 	for m, r in stats do
 		-- faixas largas: avisam quando uma mudança estraga a dificuldade da 1ª missão
-		if m == 1 and N >= 24 and rarity == "nada" then
+		if m == 1 and N >= 24 and rarity == "nada" and not champion then
 			local pass, lost = r.first / N, r.firstLost / N
 			if skill < 0 then
 				assert(pass < 0.3, "ficar parada atirando está vencendo")

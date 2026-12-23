@@ -596,4 +596,92 @@ do
 	end
 end
 
+-- Agarrão desligado até o novo kit da Lia ser aprovado
+do
+	local d = arena({ { "geleca", 2 } })
+	d.mobs[1].state, d.mobs[1].dur = "rest", 99
+	local names = {}
+	go(d, 0.5, function(inp, i)
+		inp.x, inp.attack = if i > 6 then 1 else 0, i == 8
+	end, function(e)
+		if e.kind == "swing" then
+			table.insert(names, e.tag)
+		end
+	end)
+	assert(names[1] == "kick", `agarrão ligado: {names[1]}`)
+end
+
+-- Modo campeão: golpes novos só nele, todos com aviso, e o bando cerca
+do
+	local NEW = { bounce = true, spores = true, burst = true, charge = true, rain = true }
+	local WARN = { bounce = 0.45, spores = 0.8, burst = 0.9, charge = 1, rain = 1 }
+	for _, champion in { false, true } do
+		local used, last = {}, -9
+		for area = 1, LAST do
+			for seed = 1, 3 do
+				local d = Dungeon.new(2, Progress.new(), seed, { champion = champion })
+				d.area, d.hero.x = area, (area - 1) * 80 + 40
+				local warned, both = {}, false
+				last = -9
+				go(d, 20, function()
+					d.hero.inv, d.hero.x = 1, (area - 1) * 80 + 40
+					local left, right = 0, 0
+					for _, m in d.mobs do
+						if m.state == "strike" and m.t == 0 and NEW[m.move] then
+							local lead = d.time - (warned[m.id] or 1e9)
+							assert(
+								lead > WARN[m.move] - 0.05,
+								`{m.move} saiu {lead}s depois do aviso`
+							)
+						end
+						if not Config.MOBS[m.kind].shoots and math.abs(m.x - d.hero.x) < 16 then
+							left += if m.x < d.hero.x then 1 else 0
+							right += if m.x > d.hero.x then 1 else 0
+						end
+					end
+					both = both or (left > 0 and right > 0)
+				end, function(e)
+					if e.kind == "warn" then
+						warned[e.id] = d.time
+						used[e.tag] = true
+						if champion and area < LAST and e.tag ~= "bounce" then
+							assert(d.time - last > Config.CHAMPION.GAP - 0.02, "dois avisos juntos")
+						end
+						last = d.time
+					end
+				end)
+				assert(not champion or area == LAST or both, `sala {area}: o bando não cercou`)
+			end
+		end
+		for name in NEW do
+			assert(
+				(used[name] or false) == champion,
+				`{name}: usado = {used[name]}, campeão = {champion}`
+			)
+		end
+	end
+end
+
+-- Campeão paga 1,5 de XP; sem a opção, tudo igual ao normal
+do
+	for _, case in
+		{ { nil, 1 }, { { champion = false }, 1 }, { { champion = true }, Config.CHAMPION.XP } }
+	do
+		local d = Dungeon.new(3, Progress.new(), 7, case[1])
+		local want = 0
+		go(d, 6, function()
+			d.hero.inv, d.hero.power, d.hero.mana = 1, 1e6, 300
+		end)
+		go(d, 3, function(inp, i)
+			d.hero.inv = 1
+			inp.skill = if i == 1 then 3 else 0
+		end, function(e)
+			if e.kind == "kill" then
+				want += math.floor(Config.MOBS[e.tag].xp * 1.6 * case[2])
+			end
+		end)
+		assert(want > 0 and d.xp == want, `XP {d.xp}, esperado {want}`)
+	end
+end
+
 return true
