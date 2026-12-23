@@ -1,0 +1,56 @@
+--!strict
+-- Feito por assets/audio/gerar.py. Não edite: rode o script de novo.
+
+return {
+	-- Trecho de cada efeito dentro de efeitos.ogg, em segundos.
+	effects = {
+		tom = { 0.1500, 0.9500 },
+		corda = { 1.1000, 1.6500 },
+		corda_forte = { 1.8000, 3.4000 },
+		flecha = { 3.5500, 3.7700 },
+		flecha_forte = { 3.9200, 4.3300 },
+		eco = { 4.4800, 5.4800 },
+		onda_vai = { 5.6300, 6.3300 },
+		onda_volta = { 6.4800, 7.3200 },
+		coro = { 7.4700, 8.4700 },
+		esquiva = { 8.6200, 9.8400 },
+		carregou = { 9.9900, 10.5400 },
+		corrida = { 10.6900, 10.9300 },
+		pulo = { 11.0800, 11.2400 },
+		queda = { 11.3900, 11.5300 },
+		chute = { 11.6800, 11.9250 },
+		dor = { 12.0750, 12.4250 },
+		geleca_dor = { 12.5750, 12.7050 },
+		geleca_morte = { 12.8550, 13.1150 },
+		cogumelo_dor = { 13.2650, 13.3850 },
+		cogumelo_morte = { 13.5350, 13.9850 },
+		guaxinim_dor = { 14.1350, 14.2850 },
+		guaxinim_morte = { 14.4350, 14.7450 },
+		chefe_dor = { 14.8950, 15.1150 },
+		chefe_morte = { 15.2650, 18.3150 },
+		arremesso = { 18.4650, 18.6450 },
+		aviso = { 18.7950, 18.9950 },
+		armadura = { 19.1450, 19.5450 },
+		pancada = { 19.6950, 21.0950 },
+		rugido = { 21.2450, 23.4749 },
+		raizes = { 23.6249, 24.2249 },
+		bau = { 24.3749, 26.2349 },
+		raridade = { 26.3849, 28.6849 },
+		equipar = { 28.8349, 29.2349 },
+		nivel = { 29.3849, 31.7349 },
+		vitoria = { 31.8849, 35.8049 },
+		derrota = { 35.9549, 38.8548 },
+		caminho = { 39.0048, 40.6448 },
+		cura = { 40.7948, 42.2348 },
+		clique = { 42.3848, 42.5248 },
+		voltar = { 42.6748, 42.8148 },
+	} :: { [string]: { number } },
+	-- Parte de cada música que se repete. Sobra meio segundo em cada ponta, então a
+	-- emenda não aparece nem se o Roblox recodificar o arquivo.
+	loops = {
+		entrada = { 0.5000, 48.500000 },
+		acampamento = { 0.5000, 44.136372 },
+		fase = { 0.5000, 46.214286 },
+		chefe = { 0.5000, 40.500000 },
+	} :: { [string]: { number } },
+}

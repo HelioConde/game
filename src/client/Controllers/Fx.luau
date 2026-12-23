@@ -1,13 +1,14 @@
 --!strict
--- Impacto barato: formas de blocos e sons que já vêm com o Roblox.
+-- Impacto barato: formas de blocos, cada uma com o som dela (ver Audio).
 --
 -- As peças dos efeitos saem de um estoque fixo (POOL) e são reaproveitadas. Numa
 -- luta longa o jogo nunca passa desse número: se faltar, o efeito mais velho some.
 -- Tudo nasce em z = 3 a 4, na frente dos bonecos, e dura menos de 1 segundo.
 
-local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
+
+local Audio = require("./Audio")
 
 local Fx = {}
 
@@ -31,68 +32,25 @@ local MOB_COLORS: { [string]: { Color3 } } = {
 
 --------------------------------------------------------------------- sons
 
--- Só arquivos da pasta content/sounds do Roblox atual (lista de arquivos da versão
--- 0.751). Os antigos swordslash, snap, collide, splat, victory e
--- electronicpingshort não estão mais lá. `notes` toca o mesmo som em várias
--- velocidades, uma depois da outra: é assim que um clique vira melodia.
-type SoundDef = { file: string, volume: number, notes: { number }, gap: number? }
-local SOUNDS: { [string]: SoundDef } = {
-	shoot = { file = "action_jump.mp3", volume = 0.2, notes = { 2.3 } },
-	hit = { file = "action_jump_land.mp3", volume = 0.6, notes = { 1.9 } },
-	heavy = { file = "impact_explosion_03.mp3", volume = 0.35, notes = { 1.7 } },
-	kick = { file = "action_jump_land.mp3", volume = 0.9, notes = { 1.1 } },
-	pierce = { file = "impact_explosion_03.mp3", volume = 0.3, notes = { 2.6 } },
-	rain = { file = "impact_water.mp3", volume = 0.25, notes = { 2.4 } },
-	splat = { file = "impact_water.mp3", volume = 0.4, notes = { 1.6 } },
-	jump = { file = "action_jump.mp3", volume = 0.3, notes = { 1.2 } },
-	good = { file = "volume_slider.ogg", volume = 0.5, notes = { 1, 1.5 }, gap = 0.07 },
-	alert = { file = "volume_slider.ogg", volume = 0.6, notes = { 0.7, 0.7 }, gap = 0.09 },
-	heal = { file = "volume_slider.ogg", volume = 0.45, notes = { 1.5, 1.9 }, gap = 0.1 },
-	open = { file = "volume_slider.ogg", volume = 0.5, notes = { 1, 1.26, 1.5 }, gap = 0.09 },
-	level = { file = "volume_slider.ogg", volume = 0.6, notes = { 1, 1.26, 1.5, 2 }, gap = 0.08 },
-	win = {
-		file = "volume_slider.ogg",
-		volume = 0.6,
-		notes = { 1, 1, 1.26, 1.5, 1.26, 2 },
-		gap = 0.13,
-	},
-}
-
-local loaded: { [string]: { Sound } } = {}
-
 function Fx.start()
-	for name, def in SOUNDS do
-		local voices: { Sound } = {}
-		for i = 1, #def.notes do
-			local s = Instance.new("Sound")
-			s.Name = `{name}{i}`
-			s.SoundId = `rbxasset://sounds/{def.file}`
-			s.Volume = def.volume
-			s.Parent = SoundService
-			voices[i] = s
-		end
-		loaded[name] = voices
-	end
+	Audio.start()
 end
 
-function Fx.sound(name: string)
-	local def, voices = SOUNDS[name], loaded[name]
-	if not def or not voices then
-		return
-	end
-	-- som de uma nota só varia um pouco, para a repetição não cansar
-	local vary = if #voices == 1 then 0.92 + math.random() * 0.16 else 1
-	for i, s in voices do
-		local function play()
-			s.PlaybackSpeed = def.notes[i] * vary
-			s.TimePosition = 0
-			s:Play()
-		end
-		if i == 1 then
-			play()
-		else
-			task.delay((i - 1) * (def.gap or 0.1), play)
-		end
+-- Efeito pelo nome (lista em Audio); `step` é a nota da escala, para os que têm nota.
+function Fx.sound(name: string, step: number?)
+	Audio.play(name, step)
+end
+
+-- Lia atacou. `name` é o golpe em Config.ATTACKS: cada flecha do combo toca a nota
+-- seguinte da escala, então a sequência vira melodia.
+function Fx.shot(name: string)
+	local kind, step = string.match(name, "^([ga])(%d)")
+	if kind then
+		Audio.play("corda", tonumber(step))
+	elseif string.sub(name, 1, 1) == "s" then
+		Audio.play("corda_forte")
+	else
+		Audio.play("corrida") -- chute: o som do acerto vem depois
 	end
 end
 
@@ -352,6 +310,9 @@ end
 function Fx.hit(kind: string, at: Vector3, dir: number)
 	local x, y = at.X, at.Y
 	local ahead = if dir < 0 then math.pi else 0
+	Audio.play(
+		if kind == "strong" then "flecha_forte" elseif kind == "kick" then "chute" else "flecha"
+	)
 	if kind == "strong" then
 		star(x, y, 6, math.pi / 4, WHITE, 0.16)
 		ring(x, y, 1, 4.5, ORANGE, 0.28)
@@ -401,6 +362,7 @@ end
 function Fx.skill(level: number, at: Vector3, dir: number)
 	local x, y = at.X, at.Y
 	local ahead = if dir < 0 then math.pi else 0
+	Audio.play("corda_forte", level)
 	if level >= 3 then
 		pillar(x, y - 3, 5, 30, BLUE, 0.6)
 		ring(x, y, 1, 8, CYAN, 0.45)
@@ -419,6 +381,7 @@ end
 function Fx.death(at: Vector3, kind: string)
 	local x, y = at.X, at.Y
 	local colors = MOB_COLORS[kind] or { WHITE }
+	Audio.play(`{kind}_morte`)
 	if kind == "chefe" then
 		star(x, y + 2, 14, math.pi / 4, WHITE, 0.4)
 		for i = 0, 2 do
@@ -435,6 +398,7 @@ end
 
 -- Subiu de nível. `at` é o pé da heroína.
 function Fx.levelUp(at: Vector3)
+	Audio.play("nivel")
 	pillar(at.X, at.Y, 7, 30, GOLD, 0.8)
 	ring(at.X, at.Y + 3, 1, 7, GOLD, 0.5)
 	ring(at.X, at.Y + 3, 1, 5, WHITE, 0.5, 0.12)
@@ -443,12 +407,14 @@ end
 
 -- Cura: poção ou volta da heroína. `at` é o meio do corpo.
 function Fx.heal(at: Vector3)
+	Audio.play("cura")
 	pluses(at.X, at.Y - 2, 5, 5, GREEN)
 	ring(at.X, at.Y, 3, 1, GREEN, 0.35)
 end
 
 -- Caminho livre: setas na frente da heroína e luz na passagem (x da divisa).
 function Fx.open(at: Vector3, exitX: number)
+	Audio.play("caminho")
 	pillar(exitX, 0, 8, 30, GOLD, 0.9)
 	for i = 0, 3 do
 		for _, side in { -1, 1 } do

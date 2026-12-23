@@ -33,6 +33,7 @@ local closeAt, closeHigh, closeLift = CLOSE_AT, CLOSE_HEIGHT, CLOSE_LIFT
 local shot: { x: number, y: number, height: number }? = nil -- enquadramento fixo
 local closeX, closeY, closeH = 0, 0, CLOSE_HEIGHT -- o último enquadramento de perto
 local wantScale, scale = 1, 1
+local shakeScale = 1
 
 -- Persegue um alvo que andou de `from` até `to` neste quadro. A conta é exata:
 -- dá o mesmo resultado a 30, 60 ou 144 quadros por segundo.
@@ -76,8 +77,14 @@ function CameraRig.scroll(steps: number)
 	end
 end
 
+-- Configurações da pessoa, de 0 a 1. `zoom`: 0 é mais perto; `tremor`: 0 desliga.
+function CameraRig.settings(zoomTo: number, tremor: number)
+	wantScale = ZOOM_MIN + (ZOOM_MAX - ZOOM_MIN) * math.clamp(zoomTo, 0, 1)
+	shakeScale = math.clamp(tremor, 0, 1)
+end
+
 function CameraRig.shake(amount: number)
-	shake = math.min(SHAKE_MAX, math.max(shake, amount))
+	shake = math.min(SHAKE_MAX, math.max(shake, amount * shakeScale))
 end
 
 function CameraRig.update(x: number, y: number, left: number, right: number, dt: number): number

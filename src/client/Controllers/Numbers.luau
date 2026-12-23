@@ -22,13 +22,16 @@ local MAX = 14 -- na tela ao mesmo tempo
 local LIFE, POP, FADE = 0.7, 0.1, 0.1
 local RISE = 0.07 -- alturas de tela por segundo; igual para todos, para não se alcançarem
 local ROWS = 5
-local TOP = 0.24 -- acima disto fica o caminho da masmorra
+local SLANT = -7 -- números inclinados, como golpe
+local TOP = 0.2 -- acima disto fica o caminho da masmorra
 
 local layer: Frame
 local pool: { Number } = {}
 
+-- Também ao refazer a tela: os textos antigos foram embora com ela.
 function Numbers.start(parent: Frame)
 	layer = parent
+	table.clear(pool)
 end
 
 local function taken(x: number, y: number, w: number, h: number): Number?
@@ -73,7 +76,9 @@ local function take(): Number
 	if oldest and #pool >= MAX then
 		return oldest
 	end
-	local label = Ui.label(layer, UDim2.new(), UDim2.new(), "", Ui.WHITE)
+	local label = Ui.write({ frame = layer, w = 1, h = 1 }, 0, 0, 0, 0, "", Ui.WHITE)
+	Ui.outline(label, Ui.NIGHT, 3)
+	label.Rotation = SLANT
 	label.AnchorPoint = Ui.MID
 	label.SizeConstraint = Enum.SizeConstraint.RelativeYY
 	local new = { label = label, alive = false, t = 0, x = 0, y = 0, w = 0, h = 0 }
@@ -92,7 +97,7 @@ function Numbers.show(point: Vector3, text: string, size: number, color: Color3)
 	local view = Workspace.CurrentCamera.ViewportSize
 	local n = take()
 	n.alive = false -- se veio de um antigo, o lugar dele está livre
-	n.w, n.h = (#text * 0.6 + 0.25) * size * view.Y, size * view.Y
+	n.w, n.h = (#text * 0.66 + 0.25) * size * view.Y, size * view.Y
 	n.x, n.y = place(point.X, point.Y, n.w, n.h, view)
 	n.t = 0
 	n.alive = true

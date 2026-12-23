@@ -1,19 +1,25 @@
 --!strict
 -- Junta tudo: avança a masmorra em passos fixos, desenha e cuida das telas.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local Camp = require("./Camp")
+local CampBar = require("./CampBar")
 local CameraRig = require("./CameraRig")
 local Controls = require("./Controls")
 local Doll = require("./Doll")
 local Echo = require("./Echo")
+local Entry = require("./Entry")
 local Fx = require("./Fx")
 local Gate = require("./Gate")
 local Guide = require("./Guide")
 local Hud = require("./Hud")
+local Menu = require("./Menu")
+local Night = require("./Night")
 local Result = require("./Result")
 local Reward = require("./Reward")
 local SaveClient = require("./SaveClient")
@@ -29,6 +35,7 @@ local Outfits = require(ReplicatedStorage.Shared.Outfits)
 local Progress = require(ReplicatedStorage.Shared.Progress)
 local Rank = require(ReplicatedStorage.Shared.Rank)
 local Stage = require(ReplicatedStorage.Shared.Stage)
+local Titles = require(ReplicatedStorage.Shared.Titles)
 
 local Game = {}
 
@@ -43,9 +50,9 @@ local SHOTS: { [string]: { size: Vector3, color: Color3 } } = {
 	fruit = { size = Vector3.new(2, 2, 2), color = Color3.fromRGB(255, 70, 70) },
 }
 
-type Mode = "title" | "play" | "over"
+type Mode = "entry" | "camp" | "play" | "over"
 
-local mode: Mode = "title"
+local mode: Mode = "entry"
 local modeT = 0
 local panelShown = false
 local mission = 1
@@ -162,7 +169,7 @@ local function applyProfile()
 	save.level, save.xp = p.level, p.xp
 	bag = p.bag
 	sentGear, sentLook = table.clone(bag.equipped), table.clone(bag.look)
-	if first and mode == "title" then
+	if first and mode ~= "over" then
 		mission = p.mission
 	end
 	dress()
@@ -279,6 +286,7 @@ local function handle(e: Dungeon.Event)
 		Hud.callout(string.upper(Stage.boss), RED)
 		Fx.sound("heavy")
 	elseif e.kind == "area" then
+		SaveClient.room(e.amount)
 		Hud.callout(Stage.rooms[e.amount].name)
 	elseif e.kind == "open" then
 		Fx.open(Vector3.new(d.hero.x, d.hero.y, 0), d.area * Stage.WIDTH)
@@ -325,8 +333,12 @@ local VETERAN = 3 -- deste nível em diante a pessoa já sabe jogar
 local function play()
 	Gate.close()
 	Result.close()
+	CampBar.close()
+	World.show("masmorra")
+	CameraRig.focus()
 	begin()
 	setMode("play")
+	Hud.setVisible(true)
 	SaveClient.runStart(mission)
 	Hud.callout(Stage.rooms[1].name)
 	if not guided then
@@ -339,25 +351,106 @@ local function play()
 	end
 end
 
-local function openWardrobe()
+local afterWardrobe: () -> () = function() end
+
+-- `back`: para onde voltar ao fechar.
+local function openWardrobe(back: () -> ())
 	Gate.close()
 	Result.close()
+	CampBar.close()
+	afterWardrobe = back
 	Wardrobe.open(bag, "lia", save)
 	local at, high, lift = Wardrobe.framing()
 	CameraRig.portrait(true, at, high, lift)
 end
 
 local function row(c: Missions.Challenge, claimed: boolean): Ui.Mission
+	local piece = if c.item then Outfits.PIECES[c.item] else nil
 	return {
 		text = c.text,
 		progress = `{math.min(c.progress, c.goal)}/{c.goal}`,
 		done = c.ready,
 		claimed = claimed,
-		reward = `+{c.xp} XP`,
+		reward = if piece then `+{c.xp} XP e {piece.name}` else `+{c.xp} XP`,
 	}
 end
 
-local function openGate(): ()
+local openGate: () -> ()
+local openMenu: () -> ()
+
+-- Acampamento: a Lia anda de um lado para o outro entre as partidas.
+local WALK = 14
+local campX, campDir, campMoving = Camp.START, 1, false
+local campChallenges: { Missions.Challenge } = {}
+
+local function titleName(): string?
+	return if profile and profile.titles.shown then Titles.name(profile.titles.shown) else nil
+end
+
+local function showCampBar()
+	campChallenges = if profile then SaveClient.missions(mission) else {}
+	local rows: { Ui.Mission } = {}
+	for _, c in campChallenges do
+		table.insert(rows, row(c, false))
+	end
+	local function bag_()
+		openWardrobe(showCampBar)
+	end
+	CampBar.open({
+		name = Players.LocalPlayer.DisplayName,
+		title = titleName(),
+		level = save.level,
+		place = Stage.name,
+		missions = rows,
+	}, {
+		character = bag_,
+		bag = bag_,
+		menu = function()
+			openMenu()
+		end,
+		play = function()
+			CampBar.close()
+			openGate()
+		end,
+		claim = function(index)
+			local c = campChallenges[index]
+			if c and c.ready then
+				unanswered += 1
+				SaveClient.claim(c.id)
+			end
+		end,
+	})
+end
+
+local function openCamp()
+	Entry.close()
+	Gate.close()
+	Result.close()
+	clearScene()
+	Hud.setVisible(false)
+	Hud.freeze(nil)
+	roots.Transparency = 1
+	World.show("acampamento")
+	CameraRig.focus()
+	CameraRig.reset(campX)
+	setMode("camp")
+	showCampBar()
+end
+
+local function openEntry()
+	local loading = applied == nil and clock < LOAD_LIMIT
+	Entry.open({
+		loading = loading,
+		level = if applied then save.level else nil,
+		name = Players.LocalPlayer.DisplayName,
+		title = titleName(),
+		note = if applied == nil and not loading then "Jogando sem salvar" else nil,
+	}, {
+		start = openCamp,
+	})
+end
+
+function openGate()
 	local rows: { Ui.Mission } = {}
 	if profile then
 		for _, c in SaveClient.missions(mission) do
@@ -370,17 +463,47 @@ local function openGate(): ()
 		records = (if profile then profile.records else {}) :: any,
 		missions = rows,
 		character = "lia",
-		note = if applied == nil and clock < LOAD_LIMIT then "Carregando seu progresso..." else nil,
 	}, {
 		play = function(difficulty)
-			if applied == nil and clock < LOAD_LIMIT then
-				openGate() -- ainda carregando: o botão volta a valer
-				return
-			end
 			mission = difficulty
 			play()
 		end,
-		gear = openWardrobe,
+		gear = function()
+			openWardrobe(openGate)
+		end,
+		back = function()
+			Gate.close()
+			showCampBar()
+		end,
+	})
+end
+
+-- Configurações desta visita. TODO: guardar no servidor.
+local settings: Menu.Settings = { music = 0.6, effects = 0.8, zoom = 0.55, shake = 1 }
+
+local function closeMenu()
+	Menu.close()
+	Controls.clear()
+end
+
+function openMenu()
+	if Menu.isOpen() or mode == "over" or Gate.isOpen() then
+		return
+	end
+	Menu.open({ settings = settings }, {
+		resume = closeMenu,
+		camp = if mode == "play"
+			then function()
+				-- sair no meio conta como derrota: o XP ganho até aqui fica
+				closeMenu()
+				finish()
+				openCamp()
+			end
+			else nil,
+		change = function(new)
+			settings = new
+			CameraRig.settings(new.zoom, new.shake)
+		end,
 	})
 end
 
@@ -410,7 +533,8 @@ local function confirmClaims()
 	Result.setMissions(challengeRows())
 end
 
-local function result()
+local result: () -> ()
+function result()
 	local note: string? = nil
 	if not confirmed() then
 		note = "Sem resposta do servidor: esta partida pode não ser salva"
@@ -449,15 +573,14 @@ local function result()
 			end
 			play()
 		end,
-		gear = openWardrobe,
+		gear = function()
+			openWardrobe(result)
+		end,
 		back = function()
 			if d.won then
 				mission = nextMission()
 			end
-			Result.close()
-			begin()
-			setMode("title")
-			openGate()
+			openCamp()
 		end,
 		claim = function(index)
 			local c = shownChallenges[index]
@@ -674,30 +797,68 @@ local function draw(dt: number)
 	Hud.freeze(if mode == "play" and d.freezeKind == "skill" then TEAL else nil)
 end
 
+-- Entrada e acampamento: só a Lia e o cenário, sem masmorra.
+local function drawIdle(x: number, dir: number, moving: boolean, dt: number)
+	Doll.update(hero, {
+		x = x,
+		y = 0,
+		dir = dir,
+		state = "idle",
+		t = 0,
+		dur = 0.3,
+		atk = nil,
+		move = "",
+		air = false,
+		moving = moving,
+		hp = 1,
+		charge = 0,
+		blink = false,
+		aim = 0,
+	}, dt)
+	World.update(CameraRig.update(x, 0, 0, Camp.LENGTH, dt), dt)
+end
+
+local function campFrame(dt: number)
+	local inp = Controls.read()
+	local free = CampBar.isOpen() and not Menu.isOpen()
+	campMoving = free and math.abs(inp.x) > 0.2
+	if campMoving then
+		campDir = if inp.x < 0 then -1 else 1
+		campX = math.clamp(campX + inp.x * WALK * dt, Camp.LEFT, Camp.RIGHT)
+	end
+	drawIdle(campX, campDir, campMoving, dt)
+	if free then
+		CampBar.update(campX, dt)
+	end
+end
+
 local wardrobeWasOpen = false
+
+-- Desenha a cena de agora, sem fazer o tempo do jogo andar.
+local function still(dt: number)
+	Controls.clear()
+	if mode == "camp" then
+		drawIdle(campX, campDir, false, dt)
+	else
+		draw(dt)
+	end
+end
 
 local function frame(dt: number)
 	clock += dt
 	if Wardrobe.isOpen() then
 		wardrobeWasOpen = true
-		Controls.clear()
-		draw(dt)
+		still(dt)
 		return
 	end
 	if wardrobeWasOpen then
-		-- voltou da tela de armadura: mostra o resultado de novo
 		wardrobeWasOpen = false
 		CameraRig.portrait(false)
 		Controls.clear()
-		if mode == "over" then
-			result()
-		else
-			openGate()
-		end
+		afterWardrobe()
 	end
-	if Reward.isOpen() then
-		Controls.clear()
-		draw(dt)
+	if Reward.isOpen() or Menu.isOpen() then
+		still(dt)
 		return
 	end
 	local known = applied
@@ -707,24 +868,35 @@ local function frame(dt: number)
 			openGate()
 		elseif Result.isOpen() then
 			confirmClaims()
+		elseif CampBar.isOpen() then
+			showCampBar()
+		elseif Entry.isOpen() then
+			openEntry()
 		end
 	end
-	modeT += dt
-	if mode == "title" then
+	if mode == "entry" then
+		if applied == nil and clock >= LOAD_LIMIT and clock - dt < LOAD_LIMIT then
+			openEntry() -- o servidor não respondeu: deixa entrar mesmo assim
+		end
 		Controls.clear()
-	else
-		simulate(dt)
-		if mode == "play" then
-			Guide.update(d, lastInput, dt)
+		drawIdle(Night.X, 1, false, dt)
+		Entry.update(dt)
+		return
+	elseif mode == "camp" then
+		campFrame(dt)
+		return
+	end
+	modeT += dt
+	simulate(dt)
+	if mode == "play" then
+		Guide.update(d, lastInput, dt)
+	elseif mode == "over" then
+		if not panelShown and modeT > 1.3 and (confirmed() or modeT > CONFIRM_LIMIT) then
+			panelShown = true
+			modeT = 1.3
+			showEnd()
 		end
-		if mode == "over" then
-			if not panelShown and modeT > 1.3 and (confirmed() or modeT > CONFIRM_LIMIT) then
-				panelShown = true
-				modeT = 1.3
-				showEnd()
-			end
-			Controls.clear() -- daqui para a frente quem lê os botões são as telas
-		end
+		Controls.clear() -- daqui para a frente quem lê os botões são as telas
 	end
 	draw(dt)
 end
@@ -750,7 +922,12 @@ function Game.start()
 	begin()
 	dress()
 	muzzleLift = Outfits.body(Outfits.new("lia")).muzzle - ARROW_Y
-	openGate()
+	Hud.onMenu(openMenu)
+	Hud.setVisible(false)
+	World.show("entrada")
+	World.mirror(hero.model)
+	CameraRig.focus(Night.X, Night.Y, Night.HEIGHT, true)
+	openEntry()
 	UserInputService.InputChanged:Connect(function(input, used)
 		if not used and input.UserInputType == Enum.UserInputType.MouseWheel then
 			CameraRig.scroll(input.Position.Z)

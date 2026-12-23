@@ -1,6 +1,8 @@
 --!strict
--- Tela de RPG de fase: ficha da heroína, caminho da masmorra, chefe, combo e toque.
--- Os grupos são medidos pela altura da tela, então não deformam no celular largo.
+-- Tela da luta (docs/TELAS.md): tempo e caminho das salas em cima, nota à direita,
+-- combo com dano total à esquerda, e vida, mana e habilidades embaixo, no centro.
+-- No celular a vida sobe para a esquerda e as habilidades viram botões.
+-- Tudo é medido em pixels da tela atual e refeito quando ela muda de tamanho.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -13,29 +15,45 @@ local Dungeon = require(ReplicatedStorage.Shared.Dungeon)
 local Numbers = require("./Numbers")
 local Progress = require(ReplicatedStorage.Shared.Progress)
 local Stage = require(ReplicatedStorage.Shared.Stage)
+local Stick = require("./Stick")
 local Ui = require("./Ui")
 
 local Hud = {}
 
-local WHITE, INK = Ui.WHITE, Ui.INK
-local SLATE = Color3.fromRGB(74, 70, 96)
-local YELLOW = Color3.fromRGB(255, 214, 64)
-local GREEN = Color3.fromRGB(80, 220, 120)
-local ORANGE = Color3.fromRGB(255, 150, 50)
-local RED = Color3.fromRGB(240, 72, 72)
-local BLUE = Color3.fromRGB(64, 160, 255)
-local HAIR = Color3.fromRGB(20, 128, 138)
-local SKIN = Color3.fromRGB(255, 220, 190)
-local frame, round, outline, label = Ui.frame, Ui.round, Ui.outline, Ui.label
-local TOPBAR = 60 -- pixels ocupados pelos botões do próprio Roblox, no canto esquerdo
+local WHITE, NIGHT, STEEL, LINE = Ui.WHITE, Ui.NIGHT, Ui.STEEL, Ui.LINE
+local CYAN, VIVID, LIME = Ui.CYAN, Ui.VIVID, Ui.LIME
+local YELLOW = Color3.fromRGB(255, 222, 58)
+local GREEN = Color3.fromRGB(88, 214, 120)
+local ORANGE = Color3.fromRGB(255, 160, 52)
+local RED = Color3.fromRGB(238, 58, 62)
+local CORAL = Ui.CORAL
+local MANA = Color3.fromRGB(52, 150, 255)
+local OFF = Color3.fromRGB(84, 94, 122) -- habilidade sem mana
 local MID = Ui.MID
-local HINT_H = 0.075 -- altura da faixa de dica, em alturas de tela
+local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
+local TOPBAR = 60 -- pixels ocupados pelos botões do próprio Roblox, no canto esquerdo
+local IDLE = 0.4 -- transparência do botão de toque solto
 local NOTICE_TIME = 0.8
-local IDLE = 0.5 -- transparência do botão de toque solto
+local LINGER = 1.4 -- o combo que acabou fica na tela para dar tempo de ler
+local SLANT = -6
 
-type Bar = { back: Frame, fill: Frame, trail: Frame, shown: number }
-type Group = { frame: Frame, w: number, h: number }
-type Button = { frame: Frame, text: TextLabel }
+local SKILLS = { "refrao", "vaivolta", "coro" } -- desenho de cada habilidade
+local KEYS: { [string]: { string } } = { -- habilidades 1 a 3 e esquiva
+	teclado = { "1", "2", "3", "Shift" },
+	controle = { "Y", "RB", "RT", "B" },
+}
+local MOB_NAMES: { [string]: string } = {
+	geleca = "Geleca",
+	cogumelo = "Cogumelo",
+	guaxinim = "Guaxinim",
+}
+-- golpes do chefe que pedem a faixa "Perigo"
+local STRONG: { [string]: boolean } = { roots = true, charge = true, rain = true }
+
+type Box = Ui.Box
+type Bar = { box: Box, fill: Frame, trail: Frame? }
+type Skill = { on: Frame, off: Frame, pips: { Frame }, key: TextLabel? }
+type Notice = { label: TextLabel, id: number, t: number }
 -- Dica do Guide: teclas desenhadas (caps) e texto. id igual = mesma dica.
 export type Hint = {
 	id: string,
@@ -44,480 +62,501 @@ export type Hint = {
 	button: string?, -- botão de toque que pisca ("stick" = direcional)
 	good: boolean?, -- elogio, em verde
 }
-type Notice = { label: TextLabel, id: number, t: number }
 
+local touch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 local gui: Frame -- a tela toda; esconder isto esconde o HUD
-local groups: { Group } = {}
-local fitted = 0
+local all: Box
+local view = Vector2.zero -- tamanho para o qual a tela foi montada
+local k = 1 -- escala do desenho
+local U = 720 -- "altura" que mede os botões de toque
 local clock = 0
 
 local layer: Frame -- números de dano, atrás do resto
-local level: TextLabel
-local lives: TextLabel
-local hp: Bar
-local hpText: TextLabel
-local mana: { Frame } = {}
-local manaText: { TextLabel } = {}
-local xpFill: Frame
+local timeText: TextLabel
 local nodes: { Frame } = {}
 local links: { Frame } = {}
-local room: TextLabel
-local bossBox: Frame
-local boss: Bar
-local combo: Frame
-local comboText: TextLabel
-local comboFill: Frame
-local comboSeen = 0
-local comboPop = 0
-local rank: Frame
+local roomText: TextLabel
+local bossBox: Box
+local bossBar: Bar
+local bossShown = 0
+local level: TextLabel
+local levelSeen = 0
+local hpBar: Bar
+local hpShown = 0
+local hpText: TextLabel
+local manaFill: { Frame } = {}
+local xpFill: Frame
+local hearts: { { on: Frame, off: Frame } } = {}
+local skills: { Skill } = {}
+local dashOn: Frame?
+local dashOff: Frame?
+local dashKey: TextLabel?
+local deviceSeen = ""
+local rankBox: Box
 local rankText: TextLabel
 local rankFill: Frame
 local rankSeen = 0
 local rankPop = 0
-local go: Frame
-local veil: Part? = nil
-local frozen: Color3? = nil
-local charge: Frame
+local comboBox: Box
+local comboText: TextLabel
+local comboFill: Frame
+local totalText: TextLabel
+local comboSeen = 0
+local comboPop = 0
+local comboRest = 0 -- quanto falta para o combo que acabou sumir
+local total = 0
+local fresh = true -- o próximo golpe começa uma conta nova
+local mobName: TextLabel
+local go: Box
+local danger: Box
+local charge: Box
 local chargeFill: { Frame } = {}
-local chargeSlot: { Frame } = {}
 local chargeText: TextLabel
 local callout: TextLabel
 local calloutTween: Tween?
-local hintBox: Frame
+local hintBox: Box?
 local hintNow: Hint? = nil
 local halos: { [string]: Frame } = {} -- brilho dos botões de toque, por ação
 local notices: { Notice } = {}
-local panel: Frame
-local panelTitle: TextLabel
-local panelBody: TextLabel
-local panelMain: Frame
-local panelButton: TextLabel
-local extra: Frame
-local extraText: TextLabel
-local onExtra: (() -> ())? = nil
-local touch: Frame?
-local skills: { Button } = {}
+local veil: Part? = nil
+local frozen: Color3? = nil
 local letGo: () -> () = function() end
+local stick: Stick.Stick? = nil
+local shown = true -- quem monta a cena quer o HUD?
+local onMenu: (() -> ())? = nil
 
--- Grupo invisível com largura e altura em alturas de tela.
-local function group(parent: Instance, pos: UDim2, anchor: Vector2, w: number, h: number): Frame
-	local f = frame(parent, pos, UDim2.fromScale(w, h), INK)
-	f.AnchorPoint = anchor
-	f.BackgroundTransparency = 1
-	f.SizeConstraint = Enum.SizeConstraint.RelativeYY
-	table.insert(groups, { frame = f, w = w, h = h })
-	return f
+-- ------------------------------------------------------------------ peças
+
+local function newBar(parent: Box, x: number, y: number, w: number, h: number, color: Color3): Bar
+	local back = Ui.box(parent, x, y, w, h, NIGHT)
+	Ui.outline(back.frame, LINE, 1)
+	local trail = Ui.box(back, 0, 0, w, h, WHITE)
+	local fill = Ui.box(back, 0, 0, w, h, color)
+	return { box = back, fill = fill.frame, trail = trail.frame }
 end
 
-local function circle(parent: Instance, x: number, y: number, size: number, color: Color3): Frame
-	local f = frame(parent, UDim2.fromScale(x, y), UDim2.fromScale(size, size), color)
-	f.AnchorPoint = MID
-	f.SizeConstraint = Enum.SizeConstraint.RelativeYY
-	round(f, 0.5)
-	return f
+local function setWidth(f: Frame, part: number)
+	f.Size = UDim2.fromScale(math.clamp(part, 0, 1), 1)
 end
 
-local function bar(parent: Instance, pos: UDim2, size: UDim2, color: Color3): Bar
-	local back = frame(parent, pos, size, INK)
-	round(back, 0.35)
-	outline(back, INK, 2)
-	local trail = frame(back, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), WHITE)
-	round(trail, 0.35)
-	local fill = frame(back, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), color)
-	round(fill, 0.35)
-	return { back = back, fill = fill, trail = trail, shown = 0 }
-end
-
--- O rastro branco mostra quanto o último golpe tirou.
-local function setBar(b: Bar, value: number, dt: number)
+-- O rastro branco mostra quanto o último golpe tirou. Devolve o novo rastro.
+local function setBar(b: Bar, value: number, shown: number, dt: number): number
 	value = math.clamp(value, 0, 1)
-	b.fill.Size = UDim2.fromScale(value, 1)
-	b.shown = math.max(value, b.shown + (value - b.shown) * (1 - math.exp(-3 * dt)))
-	b.trail.Size = UDim2.fromScale(b.shown, 1)
+	shown = math.max(value, shown + (value - shown) * (1 - math.exp(-3 * dt)))
+	setWidth(b.fill, value)
+	if b.trail then
+		setWidth(b.trail, shown)
+	end
+	return shown
 end
 
-local function buildHero()
-	local box = group(gui, UDim2.new(0.02, 0, 0, TOPBAR), Vector2.zero, 0.52, 0.17)
-
-	-- retrato em blocos, provisório como o boneco
-	local face = frame(box, UDim2.fromScale(0, 0), UDim2.fromScale(0.86, 0.86), ORANGE)
-	face.SizeConstraint = Enum.SizeConstraint.RelativeYY
-	round(face, 0.2)
-	outline(face, INK, 3)
-	round(frame(face, UDim2.fromScale(0.14, 0.1), UDim2.fromScale(0.72, 0.8), HAIR), 0.3)
-	round(frame(face, UDim2.fromScale(0.26, 0.32), UDim2.fromScale(0.48, 0.44), SKIN), 0.25)
-	for _, x in { 0.35, 0.57 } do
-		round(frame(face, UDim2.fromScale(x, 0.47), UDim2.fromScale(0.08, 0.17), INK), 0.4)
-	end
-	round(frame(face, UDim2.fromScale(0.22, 0.24), UDim2.fromScale(0.38, 0.14), HAIR), 0.4)
-
-	local badge = frame(box, UDim2.fromScale(0.02, 0.72), UDim2.fromScale(0.24, 0.28), INK)
-	round(badge, 0.4)
-	level = label(badge, UDim2.fromScale(0.08, 0.1), UDim2.fromScale(0.84, 0.8), "", YELLOW)
-
-	local name = label(
-		box,
-		UDim2.fromScale(0.32, 0.01),
-		UDim2.fromScale(0.46, 0.22),
-		"LIA · ARQUEIRA",
-		WHITE
-	)
-	name.TextXAlignment = Enum.TextXAlignment.Left
-	lives = label(box, UDim2.fromScale(0.8, 0.03), UDim2.fromScale(0.2, 0.18), "", YELLOW)
-	lives.TextXAlignment = Enum.TextXAlignment.Right
-
-	hp = bar(box, UDim2.fromScale(0.32, 0.29), UDim2.fromScale(0.68, 0.24), GREEN)
-	hpText = label(hp.back, UDim2.fromScale(0.05, 0.08), UDim2.fromScale(0.9, 0.84), "", WHITE)
-
-	-- cada pedaço é um especial: 1, 2 ou 3 barras
-	for i = 1, Config.BARS do
-		local slot = frame(
-			box,
-			UDim2.fromScale(0.32 + (i - 1) * 0.231, 0.62),
-			UDim2.fromScale(0.218, 0.17),
-			INK
-		)
-		round(slot, 0.35)
-		outline(slot, INK, 2)
-		mana[i] = frame(slot, UDim2.fromScale(0, 0), UDim2.fromScale(0, 1), BLUE)
-		round(mana[i], 0.35)
-		manaText[i] =
-			label(slot, UDim2.fromScale(0, 0.02), UDim2.fromScale(1, 0.96), tostring(i), WHITE)
-	end
-
-	local xp = frame(box, UDim2.fromScale(0.32, 0.88), UDim2.fromScale(0.68, 0.08), INK)
-	round(xp, 0.5)
-	outline(xp, INK, 2)
-	xpFill = frame(xp, UDim2.fromScale(0, 0), UDim2.fromScale(0, 1), YELLOW)
-	round(xpFill, 0.5)
+local function shadow(l: TextLabel, thickness: number): TextLabel
+	Ui.outline(l, NIGHT, thickness)
+	return l
 end
 
-local function buildPath()
-	local box = group(gui, UDim2.fromScale(0.5, 0.015), Vector2.new(0.5, 0), 0.62, 0.125)
-	local function at(i: number): number
-		return 0.1 + 0.8 * (i - 1) / (Dungeon.ROOMS - 1)
+-- Hexágono da habilidade i: aceso quando a mana dá, com uma barrinha por mana que
+-- ela gasta. O que falta para acender é o que falta para encher as barrinhas.
+local function newSkill(parent: Box, x: number, y: number, r: number, i: number): Skill
+	local size = r * 2
+	local function face(line: Color3, inside: Color3, ink: Color3): Frame
+		local f = Ui.box(parent, x - r, y - r, size, size)
+		Ui.hexagon(f, r, r, r, line)
+		Ui.hexagon(f, r, r, r * 0.88, inside)
+		Ui.icon(f, r, r, r * 0.92, SKILLS[i], ink)
+		return f.frame
 	end
-	for i = 1, Dungeon.ROOMS - 1 do
-		local link =
-			frame(box, UDim2.fromScale(at(i), 0.31), UDim2.fromScale(at(i + 1) - at(i), 0.1), INK)
-		outline(link, INK, 2)
-		links[i] = link
+	local off = face(OFF, NIGHT, OFF)
+	local on = face(CYAN, Color3.fromRGB(22, 74, 128), WHITE)
+	local pips: { Frame } = {}
+	local w, gap = r * 0.42, r * 0.12
+	local left = x - (i * w + (i - 1) * gap) / 2
+	for n = 1, i do
+		local pip = Ui.box(parent, left + (n - 1) * (w + gap), y + r * 1.08, w, r * 0.2, NIGHT)
+		Ui.outline(pip.frame, LINE, 1)
+		pips[n] = Ui.box(pip, 0, 0, w, r * 0.2, MANA).frame
 	end
-	for i = 1, Dungeon.ROOMS do
-		local node = circle(box, at(i), 0.36, 0.49, SLATE)
-		outline(node, INK, 3)
-		nodes[i] = node
-		if i < Dungeon.ROOMS then
-			label(node, UDim2.fromScale(0.1, 0.17), UDim2.fromScale(0.8, 0.66), tostring(i), WHITE)
-		else
-			-- o chefe é uma carranca: olhos e boca
-			for _, x in { 0.2, 0.56 } do
-				local eye = frame(node, UDim2.fromScale(x, 0.3), UDim2.fromScale(0.24, 0.2), YELLOW)
-				round(eye, 0.5)
-			end
-			round(frame(node, UDim2.fromScale(0.25, 0.64), UDim2.fromScale(0.5, 0.13), INK), 0.4)
+	return { on = on, off = off, pips = pips, key = nil }
+end
+
+-- Tecla branca; devolve o texto, que muda com o aparelho.
+local function newKey(parent: Box, x: number, y: number, w: number, h: number): TextLabel
+	local key = Ui.box(parent, x - w / 2, y - h / 2, w, h, WHITE)
+	Ui.round(key.frame, 0.16)
+	return Ui.write(key, w * 0.08, h * 0.17, w * 0.84, h * 0.66, "", NIGHT)
+end
+
+-- --------------------------------------------------------------- em cima
+
+local function buildTop()
+	local W = all.w
+	-- ponta de seta escura com o tempo
+	local half, tip, side = 104 * k, 42 * k, 16 * k
+	local angle = math.atan2(tip - side, half)
+	local long = half / math.cos(angle) + 6 * k
+	for _, s in { -1, 1 } do
+		for _, part in { { tall = 60 * k, color = NIGHT }, { tall = 1.5, color = LINE } } do
+			-- o canto de baixo encosta na ponta e a faixa sobe para fora
+			local cx = W / 2 + s * (long / 2 * math.cos(angle) - part.tall / 2 * math.sin(angle))
+			local cy = tip - long / 2 * math.sin(angle) - part.tall / 2 * math.cos(angle)
+			local f = Ui.box(all, cx - long / 2, cy - part.tall / 2, long, part.tall, part.color)
+			f.frame.Rotation = -s * math.deg(angle)
 		end
 	end
-	-- uma linha só: em cima dela ficam os monstros das plataformas altas
-	room = label(box, UDim2.fromScale(0, 0.7), UDim2.fromScale(1, 0.33), "", WHITE)
+	timeText = Ui.write(all, W / 2 - 50 * k, 5 * k, 100 * k, 25 * k, "", WHITE)
 
-	-- embaixo e no centro: do lado da vida da Lia pareceria jogo de luta
-	bossBox = group(gui, UDim2.fromScale(0.5, 0.975), Vector2.new(0.5, 1), 0.68, 0.09)
-	label(bossBox, UDim2.fromScale(0, 0), UDim2.fromScale(1, 0.52), Stage.boss, WHITE)
-	boss = bar(bossBox, UDim2.fromScale(0, 0.6), UDim2.fromScale(1, 0.36), RED)
-	bossBox.Visible = false
-end
+	-- caminho: losangos ligados; o do chefe é um hexágono
+	local last = Dungeon.ROOMS
+	local gap, y = 30 * k, 58 * k
+	local x0 = W / 2 - gap * (last - 1) / 2
+	for i = 1, last - 1 do
+		links[i] = Ui.box(all, x0 + (i - 1) * gap, y - k, gap, 2 * k, LINE).frame
+	end
+	for i = 1, last do
+		local size = (if i == last then 22 else 15) * k
+		Ui.diamond(all, x0 + (i - 1) * gap, y, size + 4 * k, NIGHT)
+		nodes[i] = Ui.diamond(all, x0 + (i - 1) * gap, y, size, LINE)
+	end
+	roomText = shadow(Ui.write(all, W / 2 - 150 * k, 71 * k, 300 * k, 17 * k, "", WHITE), 1.5)
 
-local function buildAction()
-	rank = group(gui, UDim2.fromScale(0.98, 0.015), Vector2.new(1, 0), 0.24, 0.125)
-	label(rank, UDim2.fromScale(0, 0.4), UDim2.fromScale(0.42, 0.28), "RANK", WHITE)
-	rankText = label(rank, UDim2.fromScale(0.72, 0.42), UDim2.fromScale(0.56, 0.84), "", WHITE)
+	local bw = 420 * k
+	bossBox = Ui.box(all, (W - bw) / 2, 92 * k, bw, 36 * k)
+	shadow(Ui.write(bossBox, 0, 0, bw, 19 * k, Stage.boss, WHITE), 1.5)
+	bossBar = newBar(bossBox, 0, 22 * k, bw, 12 * k, RED)
+	bossBox.frame.Visible = false
+
+	-- nota
+	local r = 27 * k
+	rankBox = Ui.box(all, W - r * 2 - 22 * k, 12 * k, r * 2, r * 2 + 14 * k)
+	Ui.hexagon(rankBox, r, r, r, LINE)
+	Ui.hexagon(rankBox, r, r, r * 0.9, NIGHT)
+	rankText = Ui.write(rankBox, r * 0.2, r * 0.42, r * 1.6, r * 1.16, "", WHITE)
 	rankText.AnchorPoint = MID
-	local track = frame(rank, UDim2.fromScale(0, 0.88), UDim2.fromScale(1, 0.09), INK)
-	round(track, 0.5)
-	outline(track, INK, 2)
-	rankFill = frame(track, UDim2.fromScale(0, 0), UDim2.fromScale(0, 1), WHITE)
-	round(rankFill, 0.5)
-	rank.Visible = false
+	rankText.Position = UDim2.fromScale(0.5, r / rankBox.h)
+	local track = Ui.box(rankBox, 0, r * 2 + 7 * k, r * 2, 5 * k, NIGHT)
+	rankFill = Ui.box(track, 0, 0, r * 2, 5 * k, WHITE).frame
+	rankBox.frame.Visible = false
 
-	combo = group(gui, UDim2.fromScale(0.98, 0.15), Vector2.new(1, 0), 0.34, 0.18)
-	comboText = label(combo, UDim2.fromScale(1, 0.34), UDim2.fromScale(1, 0.66), "", WHITE)
-	comboText.AnchorPoint = Vector2.new(1, 0.5)
-	comboText.TextXAlignment = Enum.TextXAlignment.Right
-	local word = label(combo, UDim2.fromScale(0, 0.66), UDim2.fromScale(1, 0.22), "COMBO", YELLOW)
-	word.TextXAlignment = Enum.TextXAlignment.Right
-	local left = frame(combo, UDim2.fromScale(0.5, 0.92), UDim2.fromScale(0.5, 0.06), INK)
-	comboFill = frame(left, UDim2.fromScale(1, 0), UDim2.fromScale(1, 1), YELLOW)
-	comboFill.AnchorPoint = Vector2.new(1, 0)
-	combo.Visible = false
-
-	go = group(gui, UDim2.fromScale(0.98, 0.38), Vector2.new(1, 0.5), 0.27, 0.1)
-	label(go, UDim2.fromScale(0, 0.05), UDim2.fromScale(0.5, 0.9), "VÁ!", GREEN)
-	-- duas setas: primeiro o contorno das quatro barras, depois a cor
-	for _, layerOf in { { color = INK, grow = 0.012 }, { color = GREEN, grow = 0 } } do
-		for _, x in { 0.63, 0.83 } do
-			for _, side in { -1, 1 } do
-				local bit = frame(
-					go,
-					UDim2.fromScale(x, 0.5 + side * 0.17),
-					UDim2.fromScale((0.058 + layerOf.grow) / 0.27, (0.018 + layerOf.grow) / 0.1),
-					layerOf.color
-				)
-				bit.AnchorPoint = MID
-				bit.Rotation = -side * 45
-			end
-		end
-	end
-	go.Visible = false
-
-	charge = group(gui, UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 1), 0.2, 0.07)
-	chargeText = label(charge, UDim2.fromScale(0, 0), UDim2.fromScale(1, 0.55), "", WHITE)
-	for i = 1, Config.BARS do
-		local slot =
-			frame(charge, UDim2.fromScale((i - 1) * 0.345, 0.65), UDim2.fromScale(0.31, 0.35), INK)
-		round(slot, 0.4)
-		outline(slot, INK, 2)
-		chargeSlot[i] = slot
-		chargeFill[i] = frame(slot, UDim2.fromScale(0, 0), UDim2.fromScale(0, 1), BLUE)
-		round(chargeFill[i], 0.4)
-	end
-	charge.Visible = false
-
-	callout = label(gui, UDim2.fromScale(0.5, 0.33), UDim2.fromScale(0.5, 0.11), "", YELLOW)
-	callout.AnchorPoint = MID
-	callout.Visible = false
-
-	hintBox = frame(gui, UDim2.new(), UDim2.new(), INK)
-	hintBox.AnchorPoint = MID
-	hintBox.BackgroundTransparency = 0.35
-	hintBox.Visible = false
-	round(hintBox, 0.3)
-end
-
-local function buildTouch(): Frame
-	local root = frame(gui, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), INK)
-	root.BackgroundTransparency = 1
-
-	-- o direcional nasce onde o polegar encosta, em qualquer ponto desta área;
-	-- parado é só uma sombra, para não esconder a fase
-	local rest = UDim2.fromScale(0.34, 0.72)
-	local zone = frame(root, UDim2.fromScale(0, 0.42), UDim2.fromScale(0.42, 0.58), INK)
-	zone.BackgroundTransparency = 1
-	zone.Active = true
-	local base = circle(zone, 0, 0, 0.52, WHITE)
-	base.Position = rest
-	local knob = circle(base, 0.5, 0.5, 0.42, WHITE)
-	local function fade(touched: boolean)
-		base.BackgroundTransparency = if touched then 0.75 else 0.9
-		knob.BackgroundTransparency = if touched then 0.3 else 0.75
-	end
-	fade(false)
-	local function halo(action: string, on: Frame)
-		halos[action] = circle(on, 0.5, 0.5, 1, WHITE)
-		halos[action].Visible = false
-	end
-	halo("stick", base)
-
-	local thumb: InputObject? = nil
-	local center = Vector2.zero
-	local function track(input: InputObject)
-		local radius = math.max(1, base.AbsoluteSize.X / 2)
-		local v = (Vector2.new(input.Position.X, input.Position.Y) - center) / radius
-		if v.Magnitude > 1 then
-			v = v.Unit
-		end
-		knob.Position = UDim2.fromScale(0.5 + v.X * 0.4, 0.5 + v.Y * 0.4)
-		Controls.stick(v.X, v.Y > 0.6)
-	end
-	local function dropThumb()
-		thumb = nil
-		fade(false)
-		base.Position = rest
-		knob.Position = UDim2.fromScale(0.5, 0.5)
-		Controls.stick(0, false)
-	end
-	zone.InputBegan:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.Touch and not thumb then
-			thumb = input
-			fade(true)
-			center = Vector2.new(input.Position.X, input.Position.Y)
-			local at = center - zone.AbsolutePosition
-			base.Position = UDim2.fromOffset(at.X, at.Y)
-			track(input)
+	local size = if touch then 44 else 34 * k
+	local menu = Ui.box(all, W - size - 24 * k, 92 * k, size, size, NIGHT)
+	menu.frame.BackgroundTransparency = 0.35
+	Ui.round(menu.frame, 0.2)
+	Ui.icon(menu, size / 2, size / 2, size * 0.5, "menu", WHITE)
+	Ui.onTap(menu, function()
+		if onMenu then
+			onMenu()
 		end
 	end)
+	if not touch then
+		newKey(all, W - size - 48 * k, 92 * k + size / 2, 32 * k, 18 * k).Text = "Tab"
+	end
+end
 
-	-- botões baixos, na faixa de terra, para não cobrir os monstros no chão;
-	-- medidas em alturas de tela
-	local W, H = 0.85, 0.27
-	local pad = group(root, UDim2.fromScale(0.985, 0.975), Vector2.new(1, 1), W, H)
-	local owner: { [InputObject]: Frame } = {}
-	local shooter: InputObject? = nil
-	local function button(
-		right: number,
-		up: number,
-		size: number,
-		text: string,
-		action: string,
-		color: Color3
-	): Button
-		local b = circle(pad, 1 - right / W, 1 - up / H, size / H, color)
+-- ------------------------------------------------------ vida, mana e nível
+
+local function buildVitals()
+	local x, y, w, h, r
+	if touch then
+		-- embaixo ficam os dedos: a vida vai para a esquerda, depois dos botões do Roblox
+		r = 24 * k
+		x, y, w, h = 14 + r * 2 + 8 * k, TOPBAR, 250 * k, 20 * k
+	else
+		r = 27 * k
+		w, h = 380 * k, 20 * k
+		x, y = (all.w - w) / 2, all.h - 53 * k
+	end
+	hpBar = newBar(all, x, y, w, h, GREEN)
+	hpText = shadow(Ui.write(hpBar.box, 0, h * 0.1, w, h * 0.84, "", WHITE), 1.5)
+	local gap = 4 * k
+	local each = (w - gap * (Config.BARS - 1)) / Config.BARS
+	for i = 1, Config.BARS do
+		local slot = newBar(all, x + (i - 1) * (each + gap), y + h + 6 * k, each, 9 * k, MANA)
+		if slot.trail then
+			slot.trail.Visible = false
+		end
+		manaFill[i] = slot.fill
+	end
+	local xp = Ui.box(all, x, y + h + 20 * k, w, 4 * k, NIGHT)
+	xpFill = Ui.box(xp, 0, 0, w, 4 * k, YELLOW).frame
+
+	local cx, cy = x - r - 8 * k, y + h * 0.5 + 8 * k
+	Ui.hexagon(all, cx, cy, r, CYAN)
+	Ui.hexagon(all, cx, cy, r * 0.88, NIGHT)
+	level = Ui.write(all, cx - r * 0.7, cy - r * 0.42, r * 1.4, r * 0.84, "", WHITE)
+
+	for i = 1, Config.LIVES do
+		local size = 20 * k
+		local hx = x + w + 18 * k + (i - 1) * (size + 3 * k)
+		hearts[i] = {
+			off = Ui.icon(all, hx, y + h / 2, size, "vida", NIGHT),
+			on = Ui.icon(all, hx, y + h / 2, size, "vida", RED),
+		}
+	end
+
+	if touch then
+		return
+	end
+	-- habilidades em hexágonos, com a esquiva em círculo na frente
+	local size, step = 26 * k, 66 * k
+	local sy = y - 42 * k
+	for i = 1, Config.BARS do
+		local sx = all.w / 2 + (i - 1.5) * step
+		skills[i] = newSkill(all, sx, sy, size, i)
+		skills[i].key = newKey(all, sx - size * 0.86, sy + size * 0.62, 17 * k, 17 * k)
+	end
+	local dx, d = all.w / 2 - 1.5 * step, 21 * k
+	for _, on in { false, true } do
+		local c = Ui.box(all, dx - d, sy - d, d * 2, d * 2, if on then STEEL else NIGHT)
+		Ui.round(c.frame, 0.5)
+		Ui.outline(c.frame, if on then WHITE else OFF, 1.5)
+		Ui.icon(c, d, d, d * 0.95, "corre", if on then WHITE else OFF)
+		if on then
+			dashOn = c.frame
+		else
+			dashOff = c.frame
+		end
+	end
+	dashKey = newKey(all, dx, sy + d * 1.12, 34 * k, 16 * k)
+end
+
+-- ------------------------------------------------------- combo e avisos
+
+local function buildCombo()
+	local y = if touch then TOPBAR + 58 * k else all.h * 0.34
+	comboBox = Ui.box(all, if touch then 16 else 28 * k, y, 260 * k, 128 * k)
+	comboText = shadow(Ui.write(comboBox, 0, 0, 112 * k, 64 * k, "", YELLOW, RIGHT), 3)
+	comboText.AnchorPoint = Vector2.new(1, 0.5)
+	comboText.Position = UDim2.fromScale(112 / 260, 32 / 128)
+	comboText.Rotation = SLANT
+	local word = Ui.write(comboBox, 120 * k, 22 * k, 120 * k, 30 * k, "Combo", WHITE, LEFT)
+	shadow(word, 2).Rotation = SLANT
+	shadow(Ui.write(comboBox, 8 * k, 70 * k, 160 * k, 17 * k, "Dano total", WHITE, LEFT), 1.5)
+	totalText = shadow(Ui.write(comboBox, 8 * k, 87 * k, 180 * k, 28 * k, "", ORANGE, LEFT), 2)
+	local track = Ui.box(comboBox, 8 * k, 119 * k, 130 * k, 4 * k, NIGHT)
+	comboFill = Ui.box(track, 0, 0, 130 * k, 4 * k, YELLOW).frame
+	comboBox.frame.Visible = false
+end
+
+-- Faixa escura que some nas pontas, para um aviso no meio da tela.
+local function newBand(y: number, w: number, h: number): Box
+	local band = Ui.box(all, (all.w - w) / 2, y, w, h)
+	local steps = 14
+	local core = 0.5 -- parte cheia da faixa
+	Ui.box(band, w * (1 - core) / 2, 0, w * core, h, NIGHT).frame.BackgroundTransparency = 0.4
+	local each = w * (1 - core) / 2 / steps
+	for i = 1, steps do
+		for _, side in { 0, 1 } do
+			local x = if side == 0 then (steps - i) * each else w - (steps - i + 1) * each
+			local f = Ui.box(band, x, 0, each, h, NIGHT)
+			f.frame.BackgroundTransparency = 0.4 + 0.6 * i / (steps + 1)
+		end
+	end
+	return band
+end
+
+local function buildNotes()
+	mobName = shadow(Ui.write(all, 0, 0, 220 * k, 18 * k, "", CORAL), 2)
+	mobName.AnchorPoint = Vector2.new(0.5, 1)
+	mobName.Visible = false
+
+	-- "VÁ!" com duas setas
+	go = Ui.box(all, 0, 0, 170 * k, 58 * k)
+	shadow(Ui.write(go, 0, 6 * k, 84 * k, 46 * k, "VÁ!", LIME), 3)
+	for _, coat in { { color = NIGHT, grow = 6 * k }, { color = LIME, grow = 0 } } do
+		for _, x in { 108, 138 } do
+			for _, side in { -1, 1 } do
+				local w, h = 33 * k + coat.grow, 10 * k + coat.grow
+				local cy = 29 * k + side * 10 * k
+				local bit = Ui.box(go, x * k - w / 2, cy - h / 2, w, h, coat.color)
+				bit.frame.Rotation = -side * 45
+			end
+		end
+	end
+	go.frame.Visible = false
+
+	local dh = 62 * k
+	danger = newBand(all.h * 0.25, math.min(all.w * 0.7, 760 * k), dh)
+	shadow(Ui.write(danger, 0, dh * 0.12, danger.w, dh * 0.76, "Perigo!", CORAL), 2).Rotation = SLANT
+		/ 2
+	danger.frame.Visible = false
+
+	local cw, slot = 132 * k, 40 * k
+	charge = Ui.box(all, 0, 0, cw, 42 * k)
+	charge.frame.AnchorPoint = Vector2.new(0.5, 1)
+	chargeText = shadow(Ui.write(charge, 0, 0, cw, 24 * k, "", WHITE), 2)
+	for i = 1, Config.BARS do
+		local b = newBar(charge, (i - 1) * (slot + 6 * k), 28 * k, slot, 11 * k, MANA)
+		if b.trail then
+			b.trail.Visible = false
+		end
+		chargeFill[i] = b.fill
+	end
+	charge.frame.Visible = false
+
+	callout = shadow(Ui.write(all, 0, 0, all.w * 0.5, 62 * k, "", YELLOW), 3)
+	callout.AnchorPoint = MID
+	callout.Position = UDim2.fromScale(0.5, if touch then 0.38 else 0.33)
+	callout.Rotation = SLANT / 2
+	callout.Visible = false
+end
+
+-- ------------------------------------------------------------------ toque
+
+local owner: { [InputObject]: Frame } = {}
+local shooter: InputObject? = nil
+
+local function lift(input: InputObject)
+	local b = owner[input]
+	if b then
 		b.BackgroundTransparency = IDLE
-		b.Active = true
-		local l = label(b, UDim2.fromScale(0.12, 0.34), UDim2.fromScale(0.76, 0.32), text, WHITE)
-		b.InputBegan:Connect(function(input: InputObject)
+		owner[input] = nil
+	end
+	if input == shooter then
+		shooter = nil
+		Controls.release("attack")
+	end
+end
+
+local function newHalo(action: string, on: Box, x: number, y: number, size: number)
+	local h = Ui.box(on, x - size / 2, y - size / 2, size, size, WHITE)
+	Ui.round(h.frame, 0.5)
+	h.frame.Visible = false
+	halos[action] = h.frame
+end
+
+-- Botões baixos, na faixa de terra, para não cobrir os monstros no chão. right e up
+-- são a distância do canto de baixo, em alturas de tela.
+local function buildButtons()
+	local cornerX, cornerY = all.w * 0.985, all.h * 0.975
+	local function button(right: number, up: number, size: number, action: string): Box
+		local d = size * U
+		local b = Ui.box(all, cornerX - right * U - d / 2, cornerY - up * U - d / 2, d, d, NIGHT)
+		Ui.round(b.frame, 0.5)
+		b.frame.Active = true
+		b.frame.BackgroundTransparency = IDLE
+		b.frame.InputBegan:Connect(function(input: InputObject)
 			if input.UserInputType == Enum.UserInputType.Touch then
-				owner[input] = b
-				b.BackgroundTransparency = 0.1
+				owner[input] = b.frame
+				b.frame.BackgroundTransparency = 0
 				if action == "attack" then
 					shooter = input
 				end
 				Controls.press(action)
 			end
 		end)
-		halo(action, b)
-		return { frame = b, text = l }
+		return b
 	end
-	button(0.11, 0.122, 0.215, "ATIRAR", "attack", RED)
-	button(0.317, 0.09, 0.17, "PULO", "jump", GREEN)
-	button(0.49, 0.082, 0.15, "CORRE", "dash", ORANGE)
-	for i, at in { Vector2.new(0.642, 0.205), Vector2.new(0.642, 0.065), Vector2.new(0.777, 0.135) } do
-		skills[i] = button(at.X, at.Y, 0.125, tostring(i), `skill{i}`, BLUE)
-		skills[i].text.Position = UDim2.fromScale(0.15, 0.2)
-		skills[i].text.Size = UDim2.fromScale(0.7, 0.6)
+	local function named(b: Box, icon: string, text: string, line: Color3)
+		Ui.outline(b.frame, line, 1.5)
+		Ui.icon(b, b.w / 2, b.h * 0.36, b.w * 0.34, icon, WHITE)
+		Ui.write(b, b.w * 0.12, b.h * 0.6, b.w * 0.76, b.h * 0.19, text, WHITE)
 	end
+	local shoot = button(0.11, 0.122, 0.215, "attack")
+	shoot.frame.BackgroundColor3 = VIVID
+	named(shoot, "flecha", "ATIRAR", CYAN)
+	newHalo("attack", shoot, shoot.w / 2, shoot.h / 2, shoot.w)
+	local jump = button(0.317, 0.09, 0.17, "jump")
+	named(jump, "sobe", "PULO", LINE)
+	newHalo("jump", jump, jump.w / 2, jump.h / 2, jump.w)
+	local dash = button(0.49, 0.082, 0.15, "dash")
+	named(dash, "corre", "CORRE", LINE)
+	newHalo("dash", dash, dash.w / 2, dash.h / 2, dash.w)
 
-	local function lift(input: InputObject)
-		local b = owner[input]
-		if b then
-			b.BackgroundTransparency = IDLE
-			owner[input] = nil
-		end
-		if input == shooter then
-			shooter = nil
-			Controls.release("attack")
-		end
+	local spots =
+		{ Vector2.new(0.642, 0.215), Vector2.new(0.642, 0.072), Vector2.new(0.782, 0.143) }
+	for i, at in spots do
+		-- o alvo é o quadrado inteiro; o desenho cabe dentro
+		local b = button(at.X, at.Y, 0.128, `skill{i}`)
+		b.frame.BackgroundTransparency = 1
+		skills[i] = newSkill(b, b.w / 2, b.h * 0.44, b.w * 0.43, i)
 	end
-	UserInputService.InputChanged:Connect(function(input: InputObject)
-		if input == thumb then
-			track(input)
-		end
-	end)
-	-- no serviço, e não no botão: vale mesmo se o dedo escorregar para fora
-	UserInputService.InputEnded:Connect(function(input: InputObject)
-		if input == thumb then
-			dropThumb()
-		end
-		lift(input)
-	end)
-	letGo = function()
-		dropThumb()
-		for input in table.clone(owner) do
-			lift(input)
-		end
-	end
-	UserInputService.WindowFocusReleased:Connect(letGo)
-	return root
 end
 
-local function buildPanel()
-	panel = group(gui, UDim2.fromScale(0.5, 0.56), MID, 1.12, 0.6)
-	panel.BackgroundTransparency = 0.1
-	panel.Active = true
-	round(panel, 0.06)
-	outline(panel, ORANGE, 3)
-	panelTitle = label(panel, UDim2.fromScale(0.05, 0.07), UDim2.fromScale(0.9, 0.2), "", YELLOW)
-	panelBody = label(panel, UDim2.fromScale(0.06, 0.32), UDim2.fromScale(0.88, 0.36), "", WHITE)
-	local back = frame(panel, UDim2.fromScale(0.22, 0.74), UDim2.fromScale(0.56, 0.2), ORANGE)
-	round(back, 0.4)
-	outline(back, INK, 3)
-	panelButton = label(back, UDim2.fromScale(0.05, 0.18), UDim2.fromScale(0.9, 0.64), "", WHITE)
-	panelMain = back
-	extra = frame(panel, UDim2.fromScale(0.05, 0.74), UDim2.fromScale(0.42, 0.2), BLUE)
-	extra.Active = true
-	round(extra, 0.4)
-	outline(extra, INK, 3)
-	extraText = label(extra, UDim2.fromScale(0.06, 0.18), UDim2.fromScale(0.88, 0.64), "", WHITE)
+-- ------------------------------------------------------------------ montar
 
-	panel.InputBegan:Connect(function(input: InputObject)
-		if
-			input.UserInputType ~= Enum.UserInputType.Touch
-			and input.UserInputType ~= Enum.UserInputType.MouseButton1
-		then
-			return
-		end
-		-- o painel também recebe o toque dado no segundo botão
-		local corner, size = extra.AbsolutePosition, extra.AbsoluteSize
-		local x, y = input.Position.X - corner.X, input.Position.Y - corner.Y
-		if onExtra and x >= 0 and y >= 0 and x <= size.X and y <= size.Y then
-			onExtra()
-		else
-			Controls.press("attack")
-			Controls.release("attack") -- confirma sem começar a carregar
-		end
-	end)
-	panel.Visible = false
+local drawHint: () -> ()
+
+local function build()
+	letGo()
+	for _, child in gui:GetChildren() do
+		child:Destroy()
+	end
+	view = Workspace.CurrentCamera.ViewportSize
+	all = Ui.whole(gui)
+	-- quase quadrada (tablet), os botões encolhem para não se encostarem
+	U = all.h * math.min(1, all.w / math.max(1, all.h) / 1.75)
+	k = if touch then U / 540 else math.min(all.w / 1280, all.h / 720)
+	for _, list in { nodes, links, manaFill, hearts, skills, chargeFill, notices, halos } :: { any } do
+		table.clear(list)
+	end
+	hintBox, deviceSeen, levelSeen = nil, "", 0
+
+	layer = Ui.box(all, 0, 0, all.w, all.h).frame
+	Numbers.start(layer)
+	buildNotes()
+	buildTop()
+	buildVitals()
+	buildCombo()
+	if touch then
+		local new = Stick.build(all, U)
+		stick, halos.stick = new, new.halo
+		buildButtons()
+	end
+	drawHint()
+end
+
+local function showGui()
+	gui.Visible = shown and not Ui.covered()
+	if not gui.Visible then
+		letGo()
+	end
 end
 
 function Hud.start()
 	local screen = Ui.screen("Hud")
-	gui = frame(screen, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), INK)
+	gui = Ui.frame(screen, UDim2.new(), UDim2.fromScale(1, 1), NIGHT)
 	gui.BackgroundTransparency = 1
-
-	layer = frame(gui, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), INK)
-	layer.BackgroundTransparency = 1
-	Numbers.start(layer)
-	buildHero()
-	buildPath()
-	buildAction()
-	if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
-		touch = buildTouch()
-		-- embaixo ficam os dedos: a vida do chefe sobe
-		bossBox.Position = UDim2.fromScale(0.5, 0.155)
-		bossBox.AnchorPoint = Vector2.new(0.5, 0)
-		callout.Position = UDim2.fromScale(0.5, 0.37)
+	if touch then
+		-- no serviço, e não no botão: vale mesmo se o dedo escorregar para fora
+		UserInputService.InputEnded:Connect(function(input: InputObject)
+			lift(input)
+		end)
+		letGo = function()
+			if stick then
+				stick.drop()
+			end
+			for input in table.clone(owner) do
+				lift(input)
+			end
+		end
+		UserInputService.WindowFocusReleased:Connect(function()
+			letGo()
+		end)
 	end
-	buildPanel()
+	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+		if gui.Visible and not processed and onMenu then
+			if input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.ButtonL1 then
+				onMenu()
+			end
+		end
+	end)
+	Ui.onCover(showGui)
+	build()
 end
 
--- Some com tudo (inclusive o painel) enquanto outra tela está aberta.
+-- Fora da luta (entrada, acampamento), false. Com outra tela aberta por cima ele já
+-- some sozinho.
 function Hud.setVisible(on: boolean)
-	gui.Visible = on
-	if not on then
-		letGo()
-	end
+	shown = on
+	showGui()
 end
 
--- extraButton é um segundo botão opcional (ex.: "EQUIPAMENTO"); não confirma o painel.
-function Hud.panel(
-	title: string,
-	body: string,
-	button: string,
-	extraButton: string?,
-	onTap: (() -> ())?
-)
-	onExtra = onTap
-	extra.Visible = onTap ~= nil
-	extraText.Text = extraButton or ""
-	panelMain.Position = UDim2.fromScale(if onTap then 0.53 else 0.22, 0.74)
-	panelMain.Size = UDim2.fromScale(if onTap then 0.42 else 0.56, 0.2)
-	panelTitle.Text = title
-	panelBody.Text = body
-	panelButton.Text = button
-	panel.Visible = true
-	callout.Visible = false
-	if touch then
-		letGo()
-		touch.Visible = false
-	end
+-- O que o botão de menu faz (celular: ícone embaixo da nota; teclado: Tab).
+function Hud.onMenu(act: () -> ())
+	onMenu = act
 end
 
-function Hud.hidePanel()
-	panel.Visible = false
-	if touch then
-		touch.Visible = true
-	end
-end
+-- ------------------------------------------------------------------ avisos
 
 -- Pode chamar todo quadro: só pula quando a letra sobe.
 function Hud.rank(letter: string, progress: number)
@@ -526,11 +565,11 @@ function Hud.rank(letter: string, progress: number)
 		rankPop = 1
 	end
 	rankSeen = def.place
-	rank.Visible = true
+	rankBox.frame.Visible = true
 	rankText.Text = letter
 	rankText.TextColor3 = def.color
 	rankFill.BackgroundColor3 = def.color
-	rankFill.Size = UDim2.fromScale(math.clamp(progress, 0, 1), 1)
+	setWidth(rankFill, progress)
 end
 
 -- Especial congelando a luta: um véu colorido entre o cenário e os bonecos, que
@@ -542,7 +581,7 @@ function Hud.freeze(color: Color3?)
 	frozen = color
 	local p = veil or Ui.veil()
 	veil = p
-	Ui.showVeil(p, if color then color:Lerp(INK, 0.55) else nil, 0.2)
+	Ui.showVeil(p, if color then color:Lerp(NIGHT, 0.55) else nil, 0.2)
 end
 
 function Hud.callout(text: string, color: Color3?)
@@ -552,9 +591,10 @@ function Hud.callout(text: string, color: Color3?)
 	callout.Text = text
 	callout.TextColor3 = color or YELLOW
 	callout.Visible = true
-	callout.Size = UDim2.fromScale(0.7, 0.17)
+	local h = 62 * k / all.h
+	callout.Size = UDim2.fromScale(0.7, h * 1.5)
 	local info = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-	local tween = TweenService:Create(callout, info, { Size = UDim2.fromScale(0.5, 0.11) })
+	local tween = TweenService:Create(callout, info, { Size = UDim2.fromScale(0.5, h) })
 	calloutTween = tween
 	tween:Play()
 	task.delay(1, function()
@@ -564,18 +604,27 @@ function Hud.callout(text: string, color: Color3?)
 	end)
 end
 
+-- style: "" | "big" | "echo" (dano da Lia, soma no total do combo) | "hurt" | "heal"
 function Hud.damage(at: Vector3, amount: number, style: string)
+	if style ~= "hurt" and style ~= "heal" then
+		if fresh then
+			fresh, total = false, 0
+		end
+		total += amount
+	end
 	local point, visible = Workspace.CurrentCamera:WorldToViewportPoint(at)
 	if not visible then
 		return
 	end
-	local size, color, text = 0.055, WHITE, tostring(amount)
+	local size, color, text = 0.06, WHITE, tostring(amount)
 	if style == "big" then
-		size, color = 0.09, YELLOW
+		size, color = 0.095, ORANGE
+	elseif style == "echo" then
+		size, color = 0.065, CYAN
 	elseif style == "hurt" then
-		size, color, text = 0.07, RED, `-{amount}`
+		size, color, text = 0.07, CORAL, `-{amount}`
 	elseif style == "heal" then
-		size, color, text = 0.07, GREEN, `+{amount}`
+		size, color, text = 0.07, LIME, `+{amount}`
 	end
 	Numbers.show(point - Vector3.new(0, 20, 0), text, size, color)
 end
@@ -586,7 +635,7 @@ local function freeNotice(id: number): Notice
 			return n
 		end
 	end
-	local l = label(layer, UDim2.new(), UDim2.new(), "!", YELLOW)
+	local l = shadow(Ui.write(all, 0, 0, 0, 0, "!", YELLOW), 3)
 	l.AnchorPoint = MID
 	l.SizeConstraint = Enum.SizeConstraint.RelativeYY
 	local new = { label = l, id = 0, t = 0 }
@@ -598,6 +647,11 @@ end
 function Hud.notice(id: number)
 	local n = freeNotice(id)
 	n.id, n.t = id, 0
+end
+
+local function above(m: Dungeon.Mob, extra: number): Vector3
+	local top = Vector3.new(m.x, m.y + Config.MOBS[m.kind].height + extra, 0)
+	return (Workspace.CurrentCamera:WorldToViewportPoint(top))
 end
 
 local function updateNotices(d: Dungeon.Dungeon, dt: number)
@@ -612,8 +666,7 @@ local function updateNotices(d: Dungeon.Dungeon, dt: number)
 			end
 			if mob and n.t < NOTICE_TIME then
 				-- acima da barra de vida do monstro
-				local top = Vector3.new(mob.x, mob.y + Config.MOBS[mob.kind].height + 3, 0)
-				local at = Workspace.CurrentCamera:WorldToViewportPoint(top)
+				local at = above(mob, 3.4)
 				local size = 0.085 * (1 + 0.8 * math.max(0, 1 - n.t / 0.12))
 				n.label.Position = UDim2.fromOffset(at.X, at.Y)
 				n.label.Size = UDim2.fromScale(size, size)
@@ -625,111 +678,77 @@ local function updateNotices(d: Dungeon.Dungeon, dt: number)
 	end
 end
 
--- Onde cabe a dica no toque: na terra, entre o direcional e os botões.
-local function touchGap(): (number, number)
-	local view = Workspace.CurrentCamera.ViewportSize
-	local tall = view.Y / math.max(1, view.X)
-	return 0.143 + 0.155 * tall, 0.98 - 0.85 * tall * fitted
-end
+-- ------------------------------------------------------------------- dica
 
 -- Mostra a dica (nil esconde). Pode chamar todo quadro: só refaz quando o id muda.
 function Hud.hint(new: Hint?)
 	local old = hintNow
 	hintNow = new
-	if (old and old.id) == (new and new.id) then
-		return
+	if (old and old.id) ~= (new and new.id) then
+		drawHint()
+	end
+end
+
+function drawHint()
+	if hintBox then
+		hintBox.frame:Destroy()
+		hintBox = nil
 	end
 	for _, halo in halos do
 		halo.Visible = false
 	end
+	local new = hintNow
 	if not new then
 		return
 	end
-	for _, child in hintBox:GetChildren() do
-		if child:IsA("Frame") or child:IsA("TextLabel") then
-			child:Destroy()
-		end
-	end
-	local color = if new.good then GREEN else WHITE
-	if touch and #new.caps == 0 then
-		local left, right = touchGap()
-		hintBox.SizeConstraint = Enum.SizeConstraint.RelativeXY
-		hintBox.Position = UDim2.fromScale((left + right) / 2, 0.86)
-		hintBox.Size = UDim2.fromScale(right - left, 0.15)
-		label(hintBox, UDim2.fromScale(0.04, 0.12), UDim2.fromScale(0.92, 0.76), new.text, color)
+	local color = if new.good then LIME else WHITE
+	if touch then
+		-- na terra, entre o direcional e os botões
+		local left = all.w * 0.143 + U * 0.16
+		local right = all.w * 0.985 - U * 0.86
+		local h = 0.15 * all.h
+		local box = Ui.box(all, left, all.h * 0.785, right - left, h, NIGHT)
+		box.frame.BackgroundTransparency = 0.25
+		Ui.round(box.frame, 0.12)
+		-- com teclas (controle ligado no celular), o nome delas vem no texto
+		local text = if #new.caps > 0 then `{table.concat(new.caps, " ")}: {new.text}` else new.text
+		Ui.write(box, box.w * 0.05, h * 0.14, box.w * 0.9, h * 0.72, text, color)
+		hintBox = box
 		return
 	end
-	-- teclas e texto lado a lado; larguras em alturas da faixa
-	local parts: { { text: string, w: number, cap: boolean } } = {}
-	local total = 0.5
-	for _, cap in new.caps do
-		local w = math.max(0.8, 0.4 + #cap * 0.32)
-		table.insert(parts, { text = cap, w = w, cap = true })
-		total += w + 0.2
+	-- teclas e texto lado a lado, embaixo do caminho das salas
+	local h, x = 40 * k, 14 * k
+	local cap = h * 0.62
+	local widths: { number } = {}
+	for i, letter in new.caps do
+		widths[i] = math.max(cap, cap * (0.5 + 0.46 * #letter))
+		x += widths[i] + 6 * k
 	end
-	local w = #new.text * 0.29 + 0.2
-	table.insert(parts, { text = new.text, w = w, cap = false })
-	total += w
-	hintBox.SizeConstraint = Enum.SizeConstraint.RelativeYY
-	hintBox.Size = UDim2.fromScale(total * HINT_H, HINT_H)
-	local x = 0.25
-	for _, part in parts do
-		local at, size = UDim2.fromScale(x / total, 0.12), UDim2.fromScale(part.w / total, 0.76)
-		if part.cap then
-			local key = frame(hintBox, at, size, SLATE)
-			round(key, 0.2)
-			outline(key, WHITE, 2)
-			label(key, UDim2.fromScale(0.1, 0.14), UDim2.fromScale(0.8, 0.72), part.text, WHITE)
-			x += part.w + 0.2
-		else
-			label(
-				hintBox,
-				at + UDim2.fromScale(0, 0.06),
-				size - UDim2.fromScale(0, 0.12),
-				part.text,
-				color
-			)
-		end
+	local textW = #new.text * h * 0.25 + 8 * k
+	local w = x + textW + 14 * k
+	local box = Ui.box(all, (all.w - w) / 2, 136 * k, w, h, NIGHT)
+	box.frame.BackgroundTransparency = 0.25
+	Ui.round(box.frame, 0.5)
+	x = 14 * k
+	for i, letter in new.caps do
+		local text = newKey(box, x + widths[i] / 2, h / 2, widths[i], cap)
+		text.Text = letter
+		x += widths[i] + 6 * k
 	end
+	Ui.write(box, x + 4 * k, h * 0.28, textW, h * 0.44, new.text, color)
+	hintBox = box
 end
 
 local function updateHint()
 	local now = hintNow
-	hintBox.Visible = now ~= nil and not panel.Visible
-	if not now then
-		return
-	end
-	if hintBox.SizeConstraint == Enum.SizeConstraint.RelativeYY then
-		-- na terra; com o chefe, a vida dele usa esse lugar e a dica sobe
-		hintBox.Position = if bossBox.Visible and not touch
-			then UDim2.fromScale(0.6, 0.2)
-			else UDim2.fromScale(0.5, 0.93)
-	end
-	local halo = if now.button then halos[now.button] else nil
+	local halo = if now and now.button then halos[now.button] else nil
 	if halo then
 		halo.Visible = true
 		halo.BackgroundTransparency = 0.6 + 0.35 * math.sin(clock * 7)
 	end
 end
 
--- Saída aberta: fora da tela, seta na beirada; na tela, em cima do portal.
-local function updateExit(d: Dungeon.Dungeon)
-	go.Visible = d.open and not d.won
-	if not go.Visible then
-		return
-	end
-	local camera = Workspace.CurrentCamera
-	local exit = Vector3.new(d.area * Stage.WIDTH, 9, 0)
-	local at = camera:WorldToViewportPoint(exit)
-	local beat = 0.012 * math.abs(math.sin(clock * 5))
-	if at.X > camera.ViewportSize.X * 0.86 then
-		go.AnchorPoint = Vector2.new(1, 0.5)
-		go.Position = UDim2.fromScale(0.97 + beat, 0.4)
-	else
-		go.AnchorPoint = MID
-		go.Position = UDim2.fromScale(beat, 0) + UDim2.fromOffset(at.X, at.Y)
-	end
-end
+-- --------------------------------------------------------------- por quadro
 
 -- Inclui quem ainda vai aparecer (e o reforço das missões difíceis).
 local function remaining(d: Dungeon.Dungeon): number
@@ -741,121 +760,181 @@ local function remaining(d: Dungeon.Dungeon): number
 	return n
 end
 
-local function updatePath(d: Dungeon.Dungeon, dt: number)
+local function updateTop(d: Dungeon.Dungeon, dt: number)
+	timeText.Text = Ui.clock(d.time)
 	local last = Dungeon.ROOMS
 	for i, node in nodes do
 		local here = i == d.area and not d.won
-		local size = (if i == last then 0.6 else 0.49)
-			+ (if here then 0.09 + 0.04 * math.sin(clock * 5) else 0)
-		node.Size = UDim2.fromScale(size, size)
 		node.BackgroundColor3 = if i < d.area
 				or d.won
 				or (here and d.open)
-			then GREEN
+			then LIME
+			elseif here then CYAN:Lerp(WHITE, 0.5 + 0.5 * math.sin(clock * 5))
 			elseif i == last then RED
-			elseif here then ORANGE
-			else SLATE
+			else STEEL
 		if links[i] then
-			links[i].BackgroundColor3 = if i < d.area then GREEN else SLATE
+			links[i].BackgroundColor3 = if i < d.area then LIME else LINE
 		end
-	end
-
-	local foe: Dungeon.Mob? = nil
-	for _, m in d.mobs do
-		if m.kind == "chefe" then
-			foe = m
-		end
-	end
-	bossBox.Visible = foe ~= nil
-	if foe then
-		setBar(boss, foe.hp / foe.maxHp, dt)
-	else
-		boss.shown = 0
 	end
 
 	local n = remaining(d)
 	local name = Stage.rooms[d.area].name
-	room.Text = if d.won
+	roomText.Text = if d.won
 		then "Masmorra completa!"
 		elseif d.open then `{name} · Caminho livre!`
 		elseif d.area == last then name
 		elseif n == 1 then `{name} · Falta 1`
 		else `{name} · Faltam {n}`
-	room.TextColor3 = if d.won or d.open then GREEN else WHITE
+	roomText.TextColor3 = if d.won or d.open then LIME else WHITE
 end
 
-local function updateCharge(h: Dungeon.Hero)
-	charge.Visible = h.state == "charge"
-	if not charge.Visible then
-		return
+-- Vida do chefe, faixa de perigo e o nome de quem apanhou por último.
+local function updateFoes(d: Dungeon.Dungeon, dt: number)
+	local foe: Dungeon.Mob? = nil
+	local last: Dungeon.Mob? = nil
+	for _, m in d.mobs do
+		if m.kind == "chefe" then
+			foe = m
+		elseif m.state ~= "dead" and m.hp < m.maxHp and m.calm < 1.5 then
+			if not last or m.calm < last.calm then
+				last = m
+			end
+		end
 	end
-	local point = Workspace.CurrentCamera:WorldToViewportPoint(Vector3.new(h.x, h.y + 8, 0))
-	charge.Position = UDim2.fromOffset(point.X, point.Y)
-	local ready = math.floor(h.charge)
-	for i, fill in chargeFill do
-		fill.Size = UDim2.fromScale(math.clamp(h.charge - i + 1, 0, 1), 1)
-		fill.BackgroundColor3 = if i <= ready then YELLOW else BLUE
-		-- sem mana para esta barra
-		chargeSlot[i].BackgroundTransparency = if h.mana >= i * Config.BAR then 0 else 0.7
+	bossBox.frame.Visible = foe ~= nil
+	if foe then
+		bossShown = setBar(bossBar, foe.hp / foe.maxHp, bossShown, dt)
+	else
+		bossShown = 0
 	end
-	chargeText.Text = if ready > 0 then `SOLTE! {ready}` else "CARREGANDO"
-	chargeText.TextColor3 = if ready > 0 then YELLOW else WHITE
+	danger.frame.Visible = foe ~= nil and foe.state == "windup" and STRONG[foe.move] == true
+	if last then
+		local at = above(last, 2.3)
+		mobName.Position = UDim2.fromOffset(at.X, at.Y)
+		mobName.Text = MOB_NAMES[last.kind] or last.kind
+	end
+	mobName.Visible = last ~= nil
 end
 
--- Em tela quase quadrada (tablet) os grupos encolhem para não se encostarem.
-local function fit()
-	local view = Workspace.CurrentCamera.ViewportSize
-	local k = math.min(1, view.X / math.max(1, view.Y) / 1.75)
-	if k ~= fitted then
-		fitted = k
-		for _, g in groups do
-			g.frame.Size = UDim2.fromScale(g.w * k, g.h * k)
+local function updateHero(h: Dungeon.Hero, save: Progress.Save, dt: number)
+	local health = h.hp / h.maxHp
+	hpShown = setBar(hpBar, health, hpShown, dt)
+	hpBar.fill.BackgroundColor3 = if health > 0.5
+		then GREEN
+		elseif health > 0.25 then ORANGE
+		else RED
+	hpText.Text = `{math.ceil(h.hp)} / {h.maxHp}`
+	if save.level ~= levelSeen then
+		levelSeen = save.level
+		level.Text = tostring(save.level)
+	end
+	setWidth(xpFill, save.xp / Progress.need(save))
+	for i, heart in hearts do
+		heart.on.Visible = i <= h.lives
+	end
+
+	local bars = h.mana / Config.BAR
+	for i, fill in manaFill do
+		local part = math.clamp(bars - i + 1, 0, 1)
+		setWidth(fill, part)
+		fill.BackgroundTransparency = if part >= 1 then 0 else 0.4
+	end
+	for i, s in skills do
+		local ready = bars >= i
+		s.on.Visible, s.off.Visible = ready, not ready
+		for n, pip in s.pips do
+			setWidth(pip, bars - n + 1)
+		end
+	end
+	if dashOn and dashOff then
+		dashOn.Visible = h.dashCd <= 0
+		dashOff.Visible = not dashOn.Visible
+	end
+
+	local device = Controls.device()
+	if device ~= deviceSeen then
+		deviceSeen = device
+		local names = KEYS[device] or KEYS.teclado
+		for i, s in skills do
+			if s.key then
+				s.key.Text = names[i]
+			end
+		end
+		if dashKey then
+			dashKey.Text = names[4]
 		end
 	end
 end
 
-function Hud.update(d: Dungeon.Dungeon, save: Progress.Save, dt: number)
-	local h = d.hero
-	clock += dt
-	fit()
-
-	local health = h.hp / h.maxHp
-	setBar(hp, health, dt)
-	hp.fill.BackgroundColor3 = if health > 0.5 then GREEN elseif health > 0.25 then ORANGE else RED
-	hpText.Text = `{math.ceil(h.hp)}/{h.maxHp}`
-	level.Text = `Nv {save.level}`
-	lives.Text = `VIDAS {math.max(0, h.lives)}`
-	xpFill.Size = UDim2.fromScale(math.clamp(save.xp / Progress.need(save), 0, 1), 1)
-	for i, fill in mana do
-		local part = math.clamp(h.mana / Config.BAR - i + 1, 0, 1)
-		fill.Size = UDim2.fromScale(part, 1)
-		fill.BackgroundTransparency = if part >= 1 then 0 else 0.45
-		manaText[i].Visible = part >= 1
-	end
-	for i, s in skills do
-		local ready = h.mana >= i * Config.BAR
-		s.frame.BackgroundColor3 = if ready then BLUE else SLATE
-		s.text.TextTransparency = if ready then 0 else 0.55
-	end
-
-	updatePath(d, dt)
-
+local function updateCombo(h: Dungeon.Hero, dt: number)
 	if h.combo > comboSeen then
 		comboPop = 1
 	end
+	if h.combo > 0 then
+		comboText.Text = tostring(h.combo)
+		totalText.Text = tostring(total)
+		comboRest = if h.combo >= 2 then LINGER else comboRest
+	else
+		fresh = true
+		comboRest -= dt
+	end
 	comboSeen = h.combo
 	comboPop *= math.exp(-12 * dt)
-	combo.Visible = h.combo >= 2
-	comboText.Text = tostring(h.combo)
-	comboText.TextColor3 = if h.combo >= 40 then RED elseif h.combo >= 15 then ORANGE else WHITE
-	comboText.Size = UDim2.fromScale(1, 0.66 + 0.3 * comboPop)
-	comboFill.Size = UDim2.fromScale(math.clamp(h.comboT / Config.COMBO_TIME, 0, 1), 1)
+	comboBox.frame.Visible = comboRest > 0 and h.combo ~= 1
+	comboText.TextColor3 = if h.combo >= 40 then CORAL elseif h.combo >= 15 then ORANGE else YELLOW
+	local grow = 1 + 0.35 * comboPop
+	comboText.Size = UDim2.fromScale(112 / 260 * grow, 0.5 * grow)
+	setWidth(comboFill, h.comboT / Config.COMBO_TIME)
 
 	rankPop *= math.exp(-6 * dt)
-	rankText.Size = UDim2.fromScale(0.56 * (1 + 0.7 * rankPop), 0.84 * (1 + 0.7 * rankPop))
+	local pop = 1 + 0.8 * rankPop
+	local r = rankBox.w / 2
+	rankText.Size = UDim2.fromScale(0.8 * pop, r * 1.16 / rankBox.h * pop)
+end
 
+local function updateCharge(h: Dungeon.Hero)
+	charge.frame.Visible = h.state == "charge"
+	if not charge.frame.Visible then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	local point = camera:WorldToViewportPoint(Vector3.new(h.x, h.y + 8.4, 0))
+	charge.frame.Position = UDim2.fromOffset(point.X, point.Y)
+	local ready = math.floor(h.charge)
+	for i, fill in chargeFill do
+		setWidth(fill, h.charge - i + 1)
+		fill.BackgroundColor3 = if i <= ready then YELLOW else MANA
+	end
+	chargeText.Text = if ready > 0 then `Solte! {ready}` else "Carregando"
+	chargeText.TextColor3 = if ready > 0 then YELLOW else WHITE
+end
+
+-- Saída aberta: fora da tela, seta na beirada; na tela, em cima do portal.
+local function updateExit(d: Dungeon.Dungeon)
+	go.frame.Visible = d.open and not d.won
+	if not go.frame.Visible then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	local at = camera:WorldToViewportPoint(Vector3.new(d.area * Stage.WIDTH, 9, 0))
+	local beat = 16 * k * math.abs(math.sin(clock * 5))
+	local edge = all.w - go.w - 28 * k
+	local x = math.min(at.X - go.w / 2, edge)
+	local y = if x == edge then all.h * 0.4 else at.Y
+	go.frame.Position = UDim2.fromOffset(x + beat, y)
+end
+
+function Hud.update(d: Dungeon.Dungeon, save: Progress.Save, dt: number)
+	clock += dt
+	if Workspace.CurrentCamera.ViewportSize ~= view then
+		build()
+	end
+	updateTop(d, dt)
+	updateFoes(d, dt)
+	updateHero(d.hero, save, dt)
+	updateCombo(d.hero, dt)
+	updateCharge(d.hero)
 	updateExit(d)
-	updateCharge(h)
 	updateHint()
 	updateNotices(d, dt)
 	Numbers.update(dt)

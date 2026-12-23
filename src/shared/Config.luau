@@ -398,6 +398,7 @@ return {
 	POTION_CHANCE = 0.16,
 	POTION_HEAL = 15,
 
+	SECOND_POWER = 1.13, -- dano na dificuldade 2: meio degrau, para não ser um paredão
 	MAX_ATTACKERS = 2, -- quantos monstros investem ao mesmo tempo
 	MAX_SHOOTERS = 1, -- e quantos atiram
 	ARMOR_TIME = 1.5, -- depois de apanhar demais, avança sem cambalear
@@ -433,7 +434,7 @@ return {
 		SIGHT = 26, -- até onde os especiais enxergam notas
 	},
 	-- Refrão: cada nota repete um dos últimos golpes que aquele monstro levou
-	REFRAIN = { DELAY = 0.5, GAP = 0.12, POWER = 1.35, STUN = 0.25 },
+	REFRAIN = { DELAY = 0.5, GAP = 0.12, POWER = 1.42, STUN = 0.25 },
 	-- Vai e Volta: onda que vai, volta e traz os marcados
 	WAVE = {
 		OUT = 40,
@@ -451,7 +452,7 @@ return {
 		DAMAGE = 60,
 		EXTRA = 0.5, -- a mais por onda de outro marcado
 		MAX_EXTRA = 3,
-		SOLO = 30, -- um marcado só: dano por nota
+		SOLO = 27, -- um marcado só: dano por nota
 		STUN = 0.9,
 		LIFT = 14,
 		PAUSE = 0.15,
@@ -462,9 +463,8 @@ return {
 		UNLOCK = "A", -- nota mínima na mesma dificuldade
 		HP = 1.7,
 		-- aperta pelo ritmo e pelos golpes novos, não por dano: errar uma vez não mata
-		POWER = 1.5,
-		POWER_DROP = 0.13,
-		POWER_MIN = 1.1,
+		POWER = 1.42, -- dano na dificuldade 1 (no lugar de Progress.mobPower)
+		POWER_STEP = 0.21, -- a mais por dificuldade
 		XP = 1.5,
 		SPEED = 1.1,
 		REST = 0.5,

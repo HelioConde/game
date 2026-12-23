@@ -9,7 +9,6 @@ local UserInputService = game:GetService("UserInputService")
 local CameraRig = require("./CameraRig")
 local Controls = require("./Controls")
 local Fx = require("./Fx")
-local Hud = require("./Hud")
 local Loot = require(ReplicatedStorage.Shared.Loot)
 local Outfits = require(ReplicatedStorage.Shared.Outfits)
 local Ui = require("./Ui")
@@ -203,7 +202,7 @@ local function equip(card: Card)
 	end
 	card.worn = true
 	(info.equip :: (Loot.Item) -> ())(card.item)
-	Fx.sound("good")
+	Fx.sound("equipar")
 	refresh()
 	card.frame.Size = UDim2.fromScale(1.1, 1.1)
 	tween(card.frame, 0.2, Enum.EasingStyle.Back, { Size = UDim2.fromScale(1, 1) })
@@ -248,10 +247,11 @@ local function reveal(card: Card)
 		burst(card, rarity.color, power * 8)
 		CameraRig.shake(power)
 	end
-	Fx.sound(if power == 2 then "win" elseif power == 1 then "heavy" else "good")
+	Fx.sound(if power > 0 then "raridade" else "equipar")
 end
 
 local function openChest()
+	Fx.sound("bau")
 	tween(lid, 0.18, Enum.EasingStyle.Back, { Position = UDim2.fromScale(0.5, -0.22) })
 	tween(chest, 0.25, Enum.EasingStyle.Quad, {
 		Position = UDim2.fromScale(0.5, 0.88),
@@ -268,7 +268,7 @@ local function finish()
 		old:Destroy()
 	end
 	table.clear(cards)
-	Hud.setVisible(true)
+	Ui.cover("Reward", false)
 	Controls.clear() -- o toque que fechou não vira tiro nem confirma o painel
 	finished()
 end
@@ -305,7 +305,7 @@ local function shiver()
 				Rotation = side * n * 0.9,
 			})
 			if n % 2 == 0 then
-				Fx.sound("alert")
+				Fx.sound("clique")
 			end
 		end)
 	end
@@ -450,7 +450,7 @@ function Reward.open(items: { Loot.Item }, newInfo: Info, onDone: () -> ())
 	info, finished = newInfo, onDone
 	step = 0
 	turn += 1
-	Hud.setVisible(false)
+	Ui.cover("Reward", true)
 	build(items)
 	shiver()
 	later(WAIT, advance)

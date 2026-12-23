@@ -191,10 +191,12 @@ do
 	w.audio.music("chefe")
 	w.pass(3)
 	assert(chefe.playing and chefe.Volume > 0 and not fase.playing)
-	w.audio.setVolume("musica", 0)
+	w.audio.setVolumes(0, 0.8)
 	assert(chefe.Volume == 0)
-	w.audio.setVolume("efeitos", 0)
-	w.audio.setVolume("efeitos", 0.5)
+	w.audio.setVolumes(2, 0.8)
+	assert(near(chefe.Volume, 0.75))
+	w.audio.setVolumes(0.6, 0)
+	w.audio.setVolumes(0.6, 0.5)
 	for _, s in w.sounds do
 		assert(s.Looped or near(s.Volume, 0.5))
 	end

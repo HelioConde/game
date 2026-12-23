@@ -289,8 +289,11 @@ function Dungeon.new(
 	return d
 end
 
-local function championPower(mission: number): number
-	return math.max(CHAMPION.POWER_MIN, CHAMPION.POWER - CHAMPION.POWER_DROP * (mission - 1))
+local function mobPower(d: Dungeon): number
+	if d.champion then
+		return CHAMPION.POWER + CHAMPION.POWER_STEP * (d.mission - 1)
+	end
+	return if d.mission == 2 then Config.SECOND_POWER else Progress.mobPower(d.mission)
 end
 
 local function spawn(d: Dungeon, kind: string, x: number, y: number)
@@ -309,11 +312,7 @@ local function spawn(d: Dungeon, kind: string, x: number, y: number)
 		dir = -1,
 		hp = hp,
 		maxHp = hp,
-		damage = math.floor(
-			def.damage
-				* Progress.mobPower(d.mission)
-				* (if d.champion then championPower(d.mission) else 1)
-		),
+		damage = math.floor(def.damage * mobPower(d)),
 		state = "spawn",
 		t = 0,
 		dur = 0.5 + roll(d) * 0.5,

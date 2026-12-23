@@ -3,19 +3,21 @@
 -- câmera do jogo, e troca de roupa na hora. A tela só mexe na mochila (Loot) e avisa
 -- a roupa nova por onChange.
 -- EQUIPAMENTO dá atributo. VISUAL só muda a aparência, por cima do equipamento.
+-- COLEÇÃO e TÍTULOS (Album) cobrem o inventário.
 -- Um toque escolhe e compara; outro toque no mesmo item equipa.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local Album = require("./Album")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Controls = require("./Controls")
 local Fx = require("./Fx")
-local Hud = require("./Hud")
 local Loot = require(ReplicatedStorage.Shared.Loot)
 local Outfits = require(ReplicatedStorage.Shared.Outfits)
 local Progress = require(ReplicatedStorage.Shared.Progress)
+local Tile = require("./Tile")
 local Ui = require("./Ui")
 
 local Wardrobe = {}
@@ -23,28 +25,7 @@ local Wardrobe = {}
 local WHITE, DIM, CYAN = Ui.WHITE, Ui.DIM, Ui.CYAN
 local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
 
-local RARITY: { [string]: { name: string, tile: Color3, line: Color3 } } = {
-	comum = {
-		name = "Comum",
-		tile = Color3.fromRGB(104, 114, 138),
-		line = Color3.fromRGB(184, 192, 212),
-	},
-	raro = {
-		name = "Raro",
-		tile = Color3.fromRGB(48, 104, 178),
-		line = Color3.fromRGB(108, 184, 255),
-	},
-	epico = {
-		name = "Épico",
-		tile = Color3.fromRGB(120, 62, 162),
-		line = Color3.fromRGB(212, 142, 255),
-	},
-	lendario = {
-		name = "Lendário",
-		tile = Color3.fromRGB(168, 120, 34),
-		line = Color3.fromRGB(255, 208, 92),
-	},
-}
+local RARITY = Tile.RARITY
 local SLOT_NAMES: { [string]: string } = {
 	elmo = "Tiara",
 	peito = "Peito",
@@ -69,20 +50,9 @@ local GROUPS: { { name: string, icon: string, slots: { string } } } = {
 }
 local COLUMNS = 7
 local GAP = 5
-local TILE_DETAIL = 16 -- blocos por desenho pequeno: até 56 deles na tela
 local TOUCH = 44 -- menor alvo de toque, em pixels
 
-type Tile = {
-	box: Ui.Box,
-	line: Frame,
-	fill: Frame,
-	art: Frame,
-	drawn: string?, -- peça já desenhada aqui
-	empty: Frame?, -- ícone do espaço vazio
-	mark: Frame,
-	better: Frame,
-	level: TextLabel,
-}
+type Tile = Tile.Tile
 -- Medidas da tela aberta agora, em pixels.
 type Layout = {
 	compact: boolean, -- celular e tablet: dois painéis
@@ -118,6 +88,11 @@ local bag: Loot.Bag = Loot.newBag()
 local who = ""
 local save: Progress.Save? = nil
 local look = false -- aba VISUAL
+local tab = 1 -- 1 equipamento, 2 visual, 3 coleção, 4 títulos
+local album: Album.Data? = nil -- sem isto, as abas 3 e 4 não aparecem
+local albumOn: Album.Actions? = nil
+local albumBox: Frame? = nil
+local pickNext: (side: number) -> () = function() end
 local filter = 1 -- 1 = tudo; depois, GROUPS
 local only: string? = nil -- só um espaço, ao tocar nele
 local page = 1
@@ -320,34 +295,6 @@ end
 
 -- ---------------------------------------------------------------- quadradinho
 
-local function newTile(parent: Ui.Box, x: number, y: number, size: number, icon: string?): Tile
-	local box = Ui.box(parent, x, y, size, size)
-	local line = Ui.box(box, 0, 0, size, size, Ui.LINE)
-	local edge = math.max(1.5, size * 0.04)
-	local fill = Ui.box(box, edge, edge, size - edge * 2, size - edge * 2, Ui.STEEL)
-	local art = Ui.box(box, size * 0.13, size * 0.1, size * 0.74, size * 0.74)
-	local empty = if icon then Ui.icon(box, size / 2, size / 2, size * 0.46, icon, Ui.LINE) else nil
-
-	local mark = Ui.box(box, 0, size * 0.7, size * 0.3, size * 0.3, Ui.MARK)
-	Ui.write(mark, 0, size * 0.02, size * 0.3, size * 0.26, "E", Ui.NIGHT)
-	local better = Ui.box(box, size * 0.7, size * 0.03, size * 0.27, size * 0.27)
-	Ui.icon(better, size * 0.135, size * 0.135, size * 0.24, "sobe", Ui.LIME)
-	local level =
-		Ui.write(box, size * 0.42, size * 0.72, size * 0.52, size * 0.24, "", WHITE, RIGHT)
-	Ui.outline(level, Ui.NIGHT, 1.5)
-	return {
-		box = box,
-		line = line.frame,
-		fill = fill.frame,
-		art = art.frame,
-		drawn = nil,
-		empty = empty,
-		mark = mark.frame,
-		better = better.frame,
-		level = level,
-	}
-end
-
 local function setTile(
 	tile: Tile,
 	item: Loot.Item?,
@@ -355,27 +302,21 @@ local function setTile(
 	better: boolean,
 	picked: boolean
 )
-	local rarity = if item then RARITY[item.rarity] else nil
-	tile.fill.BackgroundColor3 = if rarity then rarity.tile else Ui.STEEL
-	tile.fill.BackgroundTransparency = if rarity then 0.05 else 0.35
-	tile.line.BackgroundColor3 = if picked then WHITE elseif rarity then rarity.line else Ui.LINE
-	tile.line.BackgroundTransparency = if picked or rarity then 0 else 0.6
-	tile.mark.Visible = marked
-	tile.better.Visible = better
-	tile.level.Text = if item and not look then tostring(item.level) else ""
-	if tile.empty then
-		tile.empty.Visible = item == nil
-	end
-	local piece = if item then item.piece else nil
-	if tile.drawn ~= piece then
-		tile.drawn = piece
-		for _, child in tile.art:GetChildren() do
-			child:Destroy()
-		end
-		if piece then
-			Ui.drawPiece(tile.art, piece, who, TILE_DETAIL, 0)
-		end
-	end
+	Tile.set(
+		tile,
+		if item
+			then {
+				piece = item.piece,
+				rarity = item.rarity,
+				level = if look then nil else item.level,
+				marked = marked,
+				better = better,
+			}
+			else nil,
+		who,
+		picked
+	)
+	tile.better.Visible = better -- espaço vazio também avisa que há peça para ele
 end
 
 -- ------------------------------------------------------------------ ações
@@ -397,7 +338,7 @@ local function use(item: Loot.Item)
 	else
 		Loot.setLook(bag, item.slot, if inUse(item) then nil else item.uid)
 	end
-	Fx.sound("good")
+	Fx.sound("equipar")
 	apply()
 end
 
@@ -421,7 +362,7 @@ local function mainAction()
 			end
 		end
 	end
-	Fx.sound("good")
+	Fx.sound("equipar")
 	apply()
 end
 
@@ -434,15 +375,19 @@ local function wearSet(set: string)
 			end
 		end
 	end
-	Fx.sound("good")
+	Fx.sound("equipar")
 	apply()
 end
+
+local drawAlbum: () -> ()
 
 local function show(inLook: boolean, newFilter: number, slot: string?)
 	look, filter, only = inLook, newFilter, slot
 	chosen = nil
 	sortEntries()
-	pickTab(if look then 2 else 1)
+	tab = if look then 2 else 1
+	pickTab(tab)
+	drawAlbum()
 	pickFilter(if slot then 0 else filter)
 	refresh()
 end
@@ -600,7 +545,7 @@ local function drawCompare(box: Ui.Box, x: number, y: number, w: number, item: L
 	end
 	local name = if piece then piece.name else item.piece
 	local size = (if at.compact then 58 else 74) * k
-	local tile = newTile(box, x, y, size)
+	local tile = Tile.new(box, x, y, size)
 	setTile(tile, item, inUse(item), false, false)
 	local tx, tw = x + size + 10 * k, w - size - 10 * k
 	local row = y + size + 10 * k
@@ -790,7 +735,7 @@ local function buildSlots(all: Ui.Box, y: number, title: number, space: number)
 		row += title + space * 0.5
 		for i, slot in group.slots do
 			local column, line = (i - 1) % 3, (i - 1) // 3
-			local tile = newTile(
+			local tile = Tile.new(
 				slotsBox,
 				pad + column * (at.tile + GAP),
 				row + line * (at.tile + GAP),
@@ -850,7 +795,7 @@ local function buildBag(all: Ui.Box, headY: number, gridY: number, barH: number,
 	for i = 1, at.rows * COLUMNS do
 		local column, line = (i - 1) % COLUMNS, (i - 1) // COLUMNS
 		local tile =
-			newTile(panel, pad + column * (at.tile + GAP), gridY + line * (at.tile + GAP), at.tile)
+			Tile.new(panel, pad + column * (at.tile + GAP), gridY + line * (at.tile + GAP), at.tile)
 		tiles[i] = tile
 		Ui.onTap(tile.box, function()
 			local item = entries[(page - 1) * at.rows * COLUMNS + i]
@@ -891,6 +836,40 @@ local function buildBag(all: Ui.Box, headY: number, gridY: number, barH: number,
 	pageText = Ui.write(bar, x + barH, barH * 0.3, bar.w * 0.12, barH * 0.4, "", DIM)
 end
 
+-- Coleção e Títulos por cima do inventário (no celular, também dos espaços). A Lia
+-- continua à vista.
+function drawAlbum()
+	if albumBox then
+		albumBox:Destroy()
+		albumBox = nil
+	end
+	local data, actions, back = album, albumOn, root
+	if tab < 3 or not data or not actions or not back then
+		return
+	end
+	local k = if at.compact then 1 else at.tile / 54
+	local tap = if at.compact then TOUCH else 0
+	local x = if at.compact then at.slots.x else at.info.x
+	local y = if at.compact then at.top + TOUCH + 6 else at.top
+	local panel = Ui.panel(Ui.whole(back), x, y, at.bagX + at.bagW - x, at.bottom - y, 0.03)
+	panel.frame.Active = true -- o que ficou embaixo não recebe o toque
+	albumBox = panel.frame
+	local pad = if at.compact then 12 else 24 * k
+	local top = pad
+	if not at.compact then
+		local name = if tab == 3 then "Coleção" else "Títulos"
+		Ui.heading(panel, pad, 12 * k, 46 * k, if tab == 3 then "bau" else "coroa", name)
+		Ui.close(panel, panel.w - 54 * k, 12 * k, 46 * k, Wardrobe.close)
+		top = 76 * k
+	end
+	local body = Ui.box(panel, pad, top, panel.w - pad * 2, panel.h - top - pad)
+	if tab == 3 then
+		Album.collection(body, k, tap, data, actions, who, Wardrobe.setName, drawAlbum)
+	else
+		Album.titles(body, k, tap, data, actions, drawAlbum)
+	end
+end
+
 local function build(target: ScreenGui)
 	at = measure()
 	local back = Ui.frame(target, UDim2.new(), UDim2.fromScale(1, 1), Ui.NIGHT)
@@ -900,8 +879,24 @@ local function build(target: ScreenGui)
 	local all = Ui.whole(back)
 	local leftW = at.slots.x + at.slots.w - at.window.x
 	local names = { "Equipamento", "Visual" }
+	if album then
+		table.insert(names, "Coleção")
+		table.insert(names, "Títulos")
+	end
 	local function onTab(i: number)
-		show(i == 2, filter, only)
+		if i <= 2 then
+			show(i == 2, filter, only)
+		else
+			tab = i
+			chosen = nil
+			pickTab(i)
+			refresh()
+			drawAlbum()
+		end
+	end
+	albumBox = nil
+	pickNext = function(side: number)
+		onTab((tab - 1 + side) % #names + 1)
 	end
 
 	if at.compact then
@@ -975,10 +970,12 @@ end
 local function onKey(key: Enum.KeyCode)
 	if key == Enum.KeyCode.Backspace or key == Enum.KeyCode.ButtonB then
 		Wardrobe.close()
-	elseif MOVES[key] then
+	elseif MOVES[key] and tab <= 2 then
 		move(MOVES[key])
 	elseif key == Enum.KeyCode.ButtonL1 or key == Enum.KeyCode.ButtonR1 then
-		show(not look, filter, only)
+		pickNext(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
+	elseif tab > 2 then
+		return
 	elseif key == Enum.KeyCode.ButtonY then
 		mainAction()
 	elseif key == Enum.KeyCode.Z or key == Enum.KeyCode.Return or key == Enum.KeyCode.ButtonA then
@@ -1002,7 +999,7 @@ end
 function Wardrobe.open(newBag: Loot.Bag, character: string, newSave: Progress.Save?)
 	assert(screen, "Wardrobe.start vem antes")
 	bag, who, save = newBag, character, newSave
-	Hud.setVisible(false)
+	Ui.cover("Wardrobe", true)
 	if root then
 		root:Destroy()
 	end
@@ -1015,6 +1012,15 @@ function Wardrobe.open(newBag: Loot.Bag, character: string, newSave: Progress.Sa
 	changed(Wardrobe.outfit(bag, who))
 end
 
+-- Dados da Coleção e dos Títulos: as abas aparecem a partir da próxima abertura. Com
+-- a tela aberta, atualiza (prêmio recebido, título trocado).
+function Wardrobe.album(data: Album.Data, actions: Album.Actions)
+	album, albumOn = data, actions
+	if root then
+		drawAlbum()
+	end
+end
+
 function Wardrobe.close()
 	if root then
 		root:Destroy()
@@ -1022,7 +1028,7 @@ function Wardrobe.close()
 		if veil then
 			Ui.showVeil(veil, nil, 0)
 		end
-		Hud.setVisible(true)
+		Ui.cover("Wardrobe", false)
 		Controls.clear() -- o toque que fechou não vira tiro
 	end
 end

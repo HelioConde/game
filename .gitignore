@@ -5,3 +5,5 @@ sourcemap.json
 roblox.yml
 docs/referencias/
 versoes/*.zip
+__pycache__/
+*.pyc

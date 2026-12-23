@@ -24,6 +24,8 @@ local Ui = {
 	GOLD = Color3.fromRGB(255, 200, 70),
 	MID = Vector2.new(0.5, 0.5),
 
+	GAME_NAME = "AVENTURA", -- provisório: o dono ainda vai escolher
+
 	-- estilo novo
 	FONT = Enum.Font.GothamBold,
 	NIGHT = Color3.fromRGB(12, 17, 34), -- fundo dos painéis
@@ -192,6 +194,26 @@ function Ui.showVeil(veil: Part, color: Color3?, clear: number)
 	})
 end
 
+-- Telas cheias (ficha, mochila, menu...) avisam quando abrem e fecham; quem fica por
+-- baixo (HUD, barra do acampamento) some enquanto houver alguma aberta.
+local covers: { [string]: boolean? } = {}
+local watchers: { (boolean) -> () } = {}
+function Ui.cover(name: string, on: boolean)
+	covers[name] = if on then true else nil
+	local any = next(covers) ~= nil
+	for _, act in watchers do
+		act(any)
+	end
+end
+
+function Ui.covered(): boolean
+	return next(covers) ~= nil
+end
+
+function Ui.onCover(act: (boolean) -> ())
+	table.insert(watchers, act)
+end
+
 -- Quanto encolher os grupos em tela quase quadrada (tablet).
 function Ui.fit(): number
 	local view = Workspace.CurrentCamera.ViewportSize
@@ -279,12 +301,15 @@ function Ui.diamond(parent: Box, x: number, y: number, size: number, color: Colo
 end
 
 -- Hexágono de pé: três faixas cruzadas. r é a distância até a ponta.
-function Ui.hexagon(parent: Box, x: number, y: number, r: number, color: Color3)
+function Ui.hexagon(parent: Box, x: number, y: number, r: number, color: Color3): { Frame }
 	local long = r * math.sqrt(3)
+	local bars: { Frame } = {}
 	for _, deg in { 0, 60, 120 } do
 		local bar = Ui.box(parent, x - long / 2, y - r / 2, long, r, color)
 		bar.frame.Rotation = deg
+		table.insert(bars, bar.frame)
 	end
+	return bars
 end
 
 -- Nível no hexágono de contorno claro.
@@ -342,6 +367,29 @@ function Ui.section(parent: Box, x: number, y: number, w: number, h: number, tex
 		local dot = Ui.box(parent, x + i * step, y + h * 1.16, 2, 2, Ui.LINE)
 		dot.frame.BackgroundTransparency = 0.45
 	end
+end
+
+-- Título no meio de dois enfeites: linha com um losango em cada ponta.
+function Ui.ornate(
+	parent: Box,
+	x: number,
+	y: number,
+	h: number,
+	text: string,
+	color: Color3,
+	textW: number, -- largura reservada ao texto; os enfeites ficam fora dela
+	arm: number
+): TextLabel
+	local l = Ui.write(parent, x - textW / 2, y - h / 2, textW, h, text, color)
+	for _, side in { -1, 1 } do
+		local near = x + side * (textW / 2 + h * 0.5)
+		local far = near + side * arm
+		Ui.box(parent, math.min(near, far), y - 0.75, arm, 1.5, Ui.LINE)
+		Ui.diamond(parent, near, y, h * 0.34, Ui.WHITE)
+		Ui.diamond(parent, near, y, h * 0.2, Ui.NIGHT)
+		Ui.diamond(parent, far, y, h * 0.2, Ui.LINE)
+	end
+	return l
 end
 
 -- Botão em cápsula. main = azul vivo; sem isso, cinza com contorno claro.
@@ -425,7 +473,8 @@ end
 
 -- ----------------------------------------------------------------- ícones
 
--- { x, y, largura, altura, giro, canto } num quadrado de 100 por 100
+-- { x, y, largura, altura, giro, canto, anel } num quadrado de 100 por 100. Com
+-- `anel`, é só o contorno, com essa grossura.
 local ICONS: { [string]: { { number } } } = {
 	arma = {
 		{ 58, 42, 12, 78, 45 },
@@ -470,6 +519,72 @@ local ICONS: { [string]: { { number } } } = {
 	desce = { { 33, 58, 16, 56, -45 }, { 67, 58, 16, 56, 45 }, { 50, 34, 16, 60, 0 } },
 	antes = { { 45, 34, 14, 50, 45 }, { 45, 66, 14, 50, -45 } },
 	depois = { { 55, 34, 14, 50, -45 }, { 55, 66, 14, 50, 45 } },
+	vida = {
+		{ 34, 38, 38, 38, 0, 0.5 },
+		{ 66, 38, 38, 38, 0, 0.5 },
+		{ 50, 53, 42, 42, 45 },
+	},
+	corre = {
+		{ 32, 34, 13, 44, -45 },
+		{ 32, 62, 13, 44, 45 },
+		{ 68, 34, 13, 44, -45 },
+		{ 68, 62, 13, 44, 45 },
+	},
+	nota = { -- nota de música
+		{ 34, 76, 34, 26, -18, 0.5 },
+		{ 47, 44, 9, 68, 0 },
+		{ 62, 22, 34, 11, 28 },
+		{ 60, 38, 28, 9, 28 },
+	},
+	tranca = {
+		{ 50, 34, 34, 40, 0, 0.5, 10 },
+		{ 50, 66, 60, 46, 0, 0.14 },
+	},
+	bau = {
+		{ 50, 34, 78, 30, 0, 0.25 },
+		{ 50, 70, 78, 34, 0, 0.08 },
+	},
+	arvore = {
+		{ 50, 88, 12, 22, 0 },
+		{ 34, 60, 13, 56, 32 },
+		{ 66, 60, 13, 56, -32 },
+		{ 50, 62, 34, 36, 0 },
+		{ 50, 36, 32, 32, 45 },
+	},
+	coroa = {
+		{ 50, 76, 76, 18, 0 },
+		{ 18, 48, 14, 44, -8 },
+		{ 50, 44, 26, 26, 45 },
+		{ 50, 58, 22, 30, 0 },
+		{ 82, 48, 14, 44, 8 },
+	},
+	flecha = {
+		{ 46, 54, 74, 9, -45 },
+		{ 66, 20, 34, 11, 0 },
+		{ 80, 34, 11, 34, 0 },
+		{ 24, 63, 24, 9, 0 },
+		{ 37, 76, 9, 24, 0 },
+	},
+	-- habilidades da Lia: sinal de repetir da música, onda que vai e volta, coro
+	refrao = {
+		{ 78, 50, 15, 84, 0 },
+		{ 57, 50, 7, 84, 0 },
+		{ 30, 34, 18, 18, 0, 0.5 },
+		{ 30, 66, 18, 18, 0, 0.5 },
+	},
+	vaivolta = {
+		{ 44, 30, 66, 11, 0 },
+		{ 74, 21, 11, 32, -45 },
+		{ 74, 39, 11, 32, 45 },
+		{ 56, 70, 66, 11, 0 },
+		{ 26, 61, 11, 32, 45 },
+		{ 26, 79, 11, 32, -45 },
+	},
+	coro = {
+		{ 50, 50, 20, 20, 0, 0.5 },
+		{ 50, 50, 48, 48, 0, 0.5, 8 },
+		{ 50, 50, 82, 82, 0, 0.5, 7 },
+	},
 	-- um por espaço de roupa, para o campo vazio
 	elmo = {
 		{ 50, 66, 80, 12, 0 },
@@ -508,6 +623,10 @@ function Ui.icon(
 		bit.frame.Rotation = p[5]
 		if p[6] then
 			Ui.round(bit.frame, p[6])
+		end
+		if p[7] then
+			bit.frame.BackgroundTransparency = 1
+			Ui.outline(bit.frame, color, p[7] * size / 100)
 		end
 	end
 	return at.frame
@@ -570,7 +689,8 @@ function Ui.drawPiece(
 	id: string,
 	character: string,
 	detail: number?,
-	stroke: number?
+	stroke: number?,
+	flat: Color3? -- tudo de uma cor só, para peça que ainda falta
 )
 	local piece = Outfits.PIECES[id]
 	local sheet = Outfits.CHARACTERS[character]
@@ -617,7 +737,7 @@ function Ui.drawPiece(
 			local center = { o[1] + at[1], o[2] + at[2], o[3] + at[3] }
 			local ex, ey, ez = axes(block.turn or STILL)
 			local rgb = Outfits.color(sheet, block.paint, block.shade)
-			local color = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+			local color = flat or Color3.fromRGB(rgb[1], rgb[2], rgb[3])
 			if block.shape == "wedge" then
 				-- larga embaixo, reta no fundo (+Z) e fechando para cima
 				for i = 1, WEDGE_STEPS do

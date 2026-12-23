@@ -1,29 +1,38 @@
 --!strict
--- Fim de partida. Tudo já vem calculado: a tela só mostra. O botão principal vale
--- quase na hora, mesmo com as animações correndo: jogar de novo tem que ser rápido.
+-- Resultado da partida. Tudo já vem calculado: a tela só mostra. À esquerda, nota e
+-- tabela; à direita, nível, o que caiu e missões; no meio, a Lia no cenário.
+-- O botão principal vale quase na hora, mesmo com as animações correndo.
+-- As peças de tela são criadas uma vez e reaproveitadas: abrir só troca textos.
 
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local CameraRig = require("./CameraRig")
 local Controls = require("./Controls")
 local Fx = require("./Fx")
-local Hud = require("./Hud")
+local Tile = require("./Tile")
 local Ui = require("./Ui")
 
 local Result = {}
 
+export type Drop = { piece: string, rarity: string, level: number }
 export type Info = {
 	won: boolean,
 	letter: string,
 	time: number,
 	best: number?, -- melhor tempo ANTES desta partida
-	record: boolean, -- mostra "NOVO RECORDE"
+	record: boolean, -- mostra "Novo recorde"
 	combo: number,
+	damage: number?, -- dano somado da partida
+	hurts: number?, -- golpes levados
 	xp: number, -- ganho nesta partida
 	from: { level: number, progress: number }, -- progress: 0 a 1 dentro do nível
 	to: { level: number, progress: number },
+	drops: { Drop }?, -- o que caiu (Loot.Item serve)
+	titles: { string }?, -- nomes dos títulos novos
+	character: string?,
 	missions: { Ui.Mission },
-	main: string, -- "DIFICULDADE 3", "DE NOVO!"
+	main: string, -- "Dificuldade 3", "De novo!"
 	bossLeft: number?, -- derrota no chefe: % de vida que faltava
 	reached: string?, -- derrota antes do chefe: nome da sala
 	note: string?, -- aviso do salvamento
@@ -31,17 +40,30 @@ export type Info = {
 export type Actions = {
 	main: () -> (),
 	gear: () -> (),
-	back: (() -> ())?, -- "ESCOLHER": volta para a ficha da masmorra
+	back: (() -> ())?, -- "Acampamento"
 	claim: ((index: number) -> ())?,
 }
-type Row = { frame: Frame, button: Frame, text: TextLabel, asked: number }
+type Box = Ui.Box
+type Row = {
+	box: Box,
+	dot: Frame,
+	text: TextLabel,
+	reward: TextLabel,
+	button: Box,
+	label: TextLabel,
+	progress: TextLabel,
+	asked: number,
+}
+type Cell = { head: TextLabel, value: TextLabel }
 
-local WHITE, INK, SLATE, GREY = Ui.WHITE, Ui.INK, Ui.SLATE, Ui.GREY
-local YELLOW, GREEN, ORANGE = Ui.YELLOW, Ui.GREEN, Ui.ORANGE
+local WHITE, NIGHT, STEEL = Ui.WHITE, Ui.NIGHT, Ui.STEEL
+local LINE, DIM, CYAN = Ui.LINE, Ui.DIM, Ui.CYAN
+local YELLOW = Ui.YELLOW
 local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
 local GUARD = 0.4 -- quem ainda martela o ataque não pula o resultado sem querer
-local ASK_AGAIN = 3 -- sem resposta do servidor, o RECEBER volta a valer
-local STAMP, BADGE, FILL, FILL_TIME = 0.2, 0.55, 0.5, 0.9
+local ASK_AGAIN = 3 -- sem resposta do servidor, o "Receber" volta a valer
+local STAMP, FILL, FILL_TIME = 0.15, 0.4, 0.9
+local DROPS = 4
 local MAIN: { [Enum.KeyCode]: boolean } = {
 	[Enum.KeyCode.Z] = true,
 	[Enum.KeyCode.J] = true,
@@ -53,59 +75,83 @@ local MAIN: { [Enum.KeyCode]: boolean } = {
 }
 
 local screen: ScreenGui? = nil
-local root: Frame? = nil
-local sheet: Frame
+local root: Frame? = nil -- fica guardada depois de fechar
+local shown = false
+local view = Vector2.zero
+local k = 1
 local info: Info
 local on: Actions
 local ready = 0
-local turn = 0 -- agendamento de uma tela já fechada não vale mais
-local rows: { Row } = {}
+local turn = 0 -- agendamento de uma abertura anterior não vale mais
 local missions: { Ui.Mission } = {}
+
+local stampBox: Frame
+local stampSize = UDim2.new()
+local ring: { Frame } = {}
+local big: TextLabel
+local title: TextLabel
+local caption: TextLabel
+local cells: { Cell } = {}
+local recordBox: Frame
+local noteText: TextLabel
 local levelText: TextLabel
+local xpText: TextLabel
 local fill: Frame
+local levelUp: TextLabel
+local tiles: { Tile.Tile } = {}
+local dropText: TextLabel
+local titleText: TextLabel
+local rows: { Row } = {}
+local noMission: TextLabel
+local backBox: Frame
+local mainText: TextLabel
 
 local function later(time: number, act: () -> ())
 	local mine = turn
 	task.delay(time, function()
-		if root and turn == mine then
+		if shown and turn == mine then
 			act()
 		end
 	end)
 end
 
 local function press(act: () -> ())
-	if root and os.clock() >= ready then
+	if shown and os.clock() >= ready then
 		ready = os.clock() + 0.5 -- toque duplo não vale por dois
 		act()
 	end
 end
 
--- Aparece grande e bate na ficha, como um carimbo.
-local function stamp(what: Frame, delay: number, power: number)
-	local size = what.Size
-	what.Visible = false
-	later(delay, function()
-		what.Visible = true
-		what.Size = UDim2.fromScale(size.X.Scale * 2.6, size.Y.Scale * 2.6)
-		Ui.tween(what, 0.16, Enum.EasingStyle.Quad, { Size = size })
+-- ------------------------------------------------------------------ textos
+
+-- A nota aparece grande e bate na tela, como um carimbo.
+local function stamp(power: number)
+	stampBox.Visible = false
+	later(STAMP, function()
+		stampBox.Visible = true
+		stampBox.Size = UDim2.fromScale(stampSize.X.Scale * 2.4, stampSize.Y.Scale * 2.4)
+		Ui.tween(stampBox, 0.16, Enum.EasingStyle.Quad, { Size = stampSize })
 	end)
-	later(delay + 0.14, function()
-		Fx.sound(if power > 1 then "win" else "heavy")
+	later(STAMP + 0.14, function()
+		Fx.sound(if power > 1 then "raridade" else "heavy")
 		CameraRig.shake(power)
 	end)
 end
 
 -- Enche até o fim em cada nível ganho e para no valor final.
 local function fillXp()
-	local ups = info.to.level - info.from.level
+	local ups = math.max(0, info.to.level - info.from.level)
 	local time = FILL_TIME / (ups + 1)
+	levelText.Text = tostring(info.from.level)
+	levelUp.Visible = false
+	fill.Size = UDim2.fromScale(math.clamp(info.from.progress, 0, 1), 1)
 	for i = 0, ups do
 		later(FILL + i * time, function()
 			if i > 0 then
 				fill.Size = UDim2.fromScale(0, 1)
-				levelText.Text = `NÍVEL {info.from.level + i}!`
-				levelText.TextColor3 = YELLOW
-				Fx.sound("good")
+				levelText.Text = tostring(info.from.level + i)
+				levelUp.Visible = true
+				Fx.sound("nivel")
 			end
 			local goal = if i == ups then info.to.progress else 1
 			Ui.tween(fill, time * 0.95, Enum.EasingStyle.Linear, {
@@ -117,245 +163,294 @@ end
 
 local function drawRow(i: number)
 	local row, mission = rows[i], missions[i]
+	row.box.frame.Visible = mission ~= nil
+	if not mission then
+		return
+	end
 	local waiting = os.clock() < row.asked + ASK_AGAIN
 	local can = mission.done and not mission.claimed and on.claim ~= nil
-	row.button.BackgroundColor3 = if can and not waiting
-		then ORANGE
-		elseif mission.claimed then GREEN
-		else SLATE
-	row.button.BackgroundTransparency = if can or mission.claimed then 0 else 1
-	row.text.Text = if mission.claimed
-		then "RECEBIDO"
-		elseif can then (if waiting then "..." else "RECEBER")
-		elseif mission.done then "FEITA"
+	row.dot.BackgroundColor3 = if mission.done then Ui.LIME else STEEL
+	row.text.Text = mission.text
+	row.reward.Text = mission.reward or ""
+	row.button.frame.Visible = can
+	row.button.frame.BackgroundColor3 = if waiting then STEEL else Ui.VIVID
+	row.label.Text = if waiting then "..." else "Receber"
+	row.progress.Visible = not can
+	row.progress.Text = if mission.claimed
+		then "Recebido"
+		elseif mission.done then "Pronta"
 		else mission.progress
-	row.text.TextColor3 = if mission.done then WHITE else GREY
+	row.progress.TextColor3 = if mission.done then Ui.LIME else DIM
 end
 
 local function claim(i: number)
 	local row, mission = rows[i], missions[i]
 	local ask = on.claim
-	if
-		not ask
-		or not mission.done
-		or mission.claimed
-		or os.clock() < math.max(ready, row.asked + ASK_AGAIN)
-	then
+	if not shown or not mission or not ask or not mission.done or mission.claimed then
+		return
+	elseif os.clock() < math.max(ready, row.asked + ASK_AGAIN) then
 		return
 	end
 	row.asked = os.clock()
-	Fx.sound("good")
+	Fx.sound("equipar")
 	drawRow(i)
 	later(ASK_AGAIN + 0.05, function()
-		if rows[i] == row then
-			drawRow(i)
-		end
+		drawRow(i)
 	end)
 	ask(i)
 end
 
-local function buildMissions()
-	for _, row in rows do
-		row.frame:Destroy()
+local function drawMissions()
+	for i in rows do
+		drawRow(i)
 	end
-	table.clear(rows)
-	for i, mission in missions do
-		if i > 3 then
-			break
-		end
-		local y = 0.43 + (i - 1) * 0.138
-		local line = Ui.frame(sheet, UDim2.fromScale(0.41, y), UDim2.fromScale(0.57, 0.131), SLATE)
-		Ui.round(line, 0.15)
-		local text = Ui.label(
-			line,
-			UDim2.fromScale(0.03, if mission.reward then 0.08 else 0.25),
-			UDim2.fromScale(0.63, 0.48),
-			mission.text,
-			WHITE
-		)
-		text.TextXAlignment = LEFT
-		if mission.reward then
-			local prize = Ui.label(
-				line,
-				UDim2.fromScale(0.03, 0.58),
-				UDim2.fromScale(0.63, 0.36),
-				mission.reward,
-				YELLOW
+	noMission.Visible = #missions == 0
+end
+
+local function drawLeft()
+	local color = (Ui.LETTERS[info.letter] or Ui.LETTERS.F).color
+	title.Text = if info.won then "Missão completa" else "Quase!"
+	title.TextColor3 = if info.won then CYAN else YELLOW
+	local left = info.bossLeft
+	if info.won then
+		big.Text = info.letter
+		caption.Text = if info.titles and #info.titles > 0
+			then "Você ganhou um título!"
+			else "Sua nota"
+	elseif left then
+		local whole = math.max(1, math.ceil(left))
+		color = YELLOW
+		big.Text = `{whole}%`
+		caption.Text = if whole <= 30
+			then "Faltava só isto da vida do chefe!"
+			else "Faltava isto da vida do chefe"
+	else
+		color = YELLOW
+		big.Text = "..."
+		caption.Text = if info.reached then `Você chegou em: {info.reached}` else ""
+	end
+	big.TextColor3 = color
+	for _, bar in ring do
+		bar.BackgroundColor3 = color
+	end
+
+	local best = info.best
+	local values = {
+		{ "Tempo", Ui.clock(info.time), if info.record then YELLOW else WHITE },
+		{ "Melhor tempo", if best then Ui.clock(best) else "-", WHITE },
+		{ "Maior combo", tostring(info.combo), WHITE },
+		{ "Dano", if info.damage then tostring(math.floor(info.damage)) else "-", WHITE },
+		{ "Golpes levados", if info.hurts then tostring(info.hurts) else "-", WHITE },
+	} :: { { any } }
+	for i, cell in cells do
+		cell.head.Text = values[i][1]
+		cell.value.Text = values[i][2]
+		cell.value.TextColor3 = values[i][3]
+	end
+	recordBox.Visible = info.record
+	noteText.Text = info.note or ""
+end
+
+local function drawRight()
+	xpText.Text = `+{info.xp} XP`
+	local drops = info.drops or {}
+	for i, tile in tiles do
+		local drop = drops[i]
+		tile.box.frame.Visible = drop ~= nil
+		if drop then
+			Tile.set(
+				tile,
+				{ piece = drop.piece, rarity = drop.rarity, level = drop.level },
+				info.character or "lia"
 			)
-			prize.TextXAlignment = LEFT
 		end
-		local button, label = Ui.button(
-			line,
-			UDim2.fromScale(0.69, 0),
-			UDim2.fromScale(0.31, 1),
-			SLATE,
+	end
+	dropText.Visible = #drops == 0
+	dropText.Text = if info.won
+		then "Nenhuma peça desta vez"
+		else "Você não perde nada do que tem"
+	local names = info.titles or {}
+	titleText.Text = if #names == 0
+		then ""
+		elseif #names == 1 then `Título novo: {names[1]}`
+		else `Títulos novos: {names[1]} e mais {#names - 1}`
+end
+
+-- -------------------------------------------------------------- construção
+
+local function buildLeft(all: Box, w: number, touch: boolean)
+	local x = 34 * k
+	local y = if touch and all.h < 520 then 56 else 40 * k
+	local r = 62 * k
+	local mark = Ui.box(all, x, y, r * 2, r * 2)
+	mark.frame.AnchorPoint = Ui.MID
+	mark.frame.Position = UDim2.fromScale((x + r) / all.w, (y + r) / all.h)
+	ring = Ui.hexagon(mark, r, r, r, WHITE)
+	Ui.hexagon(mark, r, r, r * 0.9, NIGHT)
+	big = Ui.write(mark, r * 0.35, r * 0.45, r * 1.3, r * 1.1, "", WHITE)
+	stampBox, stampSize = mark.frame, mark.frame.Size
+
+	local tx = x + r * 2 + 18 * k
+	title = Ui.write(all, tx, y + 24 * k, w - tx, 44 * k, "", CYAN, LEFT)
+	Ui.outline(title, NIGHT, 2)
+	caption = Ui.write(all, tx, y + 76 * k, w - tx, 20 * k, "", WHITE, LEFT)
+	Ui.outline(caption, NIGHT, 1.5)
+
+	-- tabela: cabeçalho e uma linha
+	local ty = y + r * 2 + 18 * k
+	local tw = w - x
+	local head = Ui.box(all, x, ty, tw, 28 * k, STEEL)
+	head.frame.BackgroundTransparency = 0.25
+	local line = Ui.box(all, x, ty + 28 * k, tw, 40 * k, NIGHT)
+	line.frame.BackgroundTransparency = 0.25
+	Ui.box(all, x, ty + 28 * k - 1, tw, 1.5, LINE)
+	local each = tw / 5
+	for i = 1, 5 do
+		cells[i] = {
+			head = Ui.write(head, (i - 1) * each + 4 * k, 7 * k, each - 8 * k, 14 * k, "", DIM),
+			value = Ui.write(line, (i - 1) * each + 4 * k, 9 * k, each - 8 * k, 22 * k, "", WHITE),
+		}
+	end
+	local badge = Ui.box(all, x + 6 * k, ty + 74 * k, 132 * k, 24 * k, Ui.MARK)
+	Ui.round(badge.frame, 0.25)
+	Ui.write(badge, 8 * k, 5 * k, 116 * k, 14 * k, "Novo recorde!", NIGHT)
+	recordBox = badge.frame
+	noteText = Ui.write(all, x, ty + 104 * k, tw, 16 * k, "", Ui.MARK, LEFT)
+	Ui.outline(noteText, NIGHT, 1.5)
+end
+
+local function buildRight(all: Box, x: number, w: number, touch: boolean)
+	local panel = Ui.box(all, x, 0, w, all.h, NIGHT)
+	panel.frame.BackgroundTransparency = 0.16
+	local pad = 18 * k
+	local inner = w - pad * 2
+	-- nível
+	local y = 16 * k
+	Ui.section(panel, pad, y, inner, 17 * k, "Progresso")
+	y += 32 * k
+	local r = 34 * k
+	Ui.hexagon(panel, pad + r, y + r, r, Ui.VIVID)
+	Ui.hexagon(panel, pad + r, y + r, r * 0.88, NIGHT)
+	levelText = Ui.write(panel, pad + r * 0.3, y + r * 0.55, r * 1.4, r * 0.9, "", CYAN)
+	local bx = pad + r * 2.3
+	local bw = w - bx - pad
+	xpText = Ui.write(panel, bx, y + 8 * k, bw * 0.5, 20 * k, "", YELLOW, LEFT)
+	levelUp = Ui.write(
+		panel,
+		bx + bw * 0.45,
+		y + 10 * k,
+		bw * 0.55,
+		17 * k,
+		"Subiu de nível!",
+		Ui.LIME,
+		RIGHT
+	)
+	local track = Ui.box(panel, bx, y + 36 * k, bw, 14 * k, STEEL)
+	Ui.outline(track.frame, LINE, 1)
+	fill = Ui.box(track, 0, 0, bw, 14 * k, Ui.VIVID).frame
+	y += r * 2 + 10 * k
+
+	-- recompensas
+	Ui.section(panel, pad, y, inner, 17 * k, "Recompensas")
+	y += 30 * k
+	local size, gap = 58 * k, 8 * k
+	for i = 1, DROPS do
+		tiles[i] = Tile.new(panel, pad + (i - 1) * (size + gap), y, size)
+	end
+	dropText = Ui.write(panel, pad, y + size * 0.36, inner, 16 * k, "", DIM, LEFT)
+	y += size + 6 * k
+	titleText = Ui.write(panel, pad, y, inner, 17 * k, "", Ui.GOLD, LEFT)
+	y += 25 * k
+
+	-- missões
+	Ui.section(panel, pad, y, inner, 17 * k, "Missões")
+	y += 28 * k
+	local step = math.max(50 * k, if touch then 46 else 0)
+	noMission = Ui.write(panel, pad, y + 14 * k, inner, 15 * k, "Nenhuma missão agora", DIM, LEFT)
+	for i = 1, 3 do
+		local box = Ui.box(panel, pad, y + (i - 1) * step, inner, step)
+		local side = 92 * k
+		local textW = inner - side - 28 * k
+		local button = Ui.capsule(
+			box,
+			inner - side,
+			if touch then (step - 44) / 2 else 7 * k,
+			side,
+			if touch then 44 else step - 14 * k,
 			"",
+			true,
 			function()
 				claim(i)
 			end
 		)
-		rows[i] = { frame = line, button = button, text = label, asked = -ASK_AGAIN }
-		drawRow(i)
+		rows[i] = {
+			box = box,
+			dot = Ui.diamond(box, 8 * k, step / 2, 11 * k, STEEL),
+			text = Ui.write(box, 22 * k, step / 2 - 18 * k, textW, 17 * k, "", WHITE, LEFT),
+			reward = Ui.write(box, 22 * k, step / 2 + 2 * k, textW, 14 * k, "", Ui.GOLD, LEFT),
+			button = button,
+			label = Ui.write(
+				button,
+				8 * k,
+				button.h * 0.3,
+				side - 16 * k,
+				button.h * 0.4,
+				"",
+				WHITE
+			),
+			progress = Ui.write(box, inner - side, step / 2 - 9 * k, side, 18 * k, "", DIM, RIGHT),
+			asked = -ASK_AGAIN,
+		}
 	end
-end
-
--- Uma medida grande: nome pequeno em cima, valor embaixo.
-local function stat(x: number, w: number, name: string, value: string, color: Color3): Frame
-	local box = Ui.frame(sheet, UDim2.fromScale(x, 0.15), UDim2.fromScale(w, 0.15), SLATE)
-	Ui.round(box, 0.12)
-	Ui.label(box, UDim2.fromScale(0.05, 0.06), UDim2.fromScale(0.9, 0.3), name, GREY)
-	Ui.label(box, UDim2.fromScale(0.05, 0.36), UDim2.fromScale(0.9, 0.58), value, color)
-	return box
-end
-
-local function buildLeft()
-	local den = Ui.frame(
-		sheet,
-		UDim2.fromScale(0.02, 0.15),
-		UDim2.fromScale(0.37, 0.665),
-		if info.won then Color3.fromRGB(74, 58, 92) else Color3.fromRGB(84, 50, 62)
-	)
-	Ui.round(den, 0.05)
-	local left = info.bossLeft
-	local head, big, foot = "SUA NOTA", info.letter, ""
-	local color = (Ui.LETTERS[info.letter] or Ui.LETTERS.F).color
-	if not info.won then
-		color = YELLOW
-		if left then
-			local whole = math.max(1, math.ceil(left))
-			head = if whole <= 30 then "FALTAVAM SÓ" else "FALTAVAM"
-			big, foot = `{whole}%`, "da vida do chefe"
-		else
-			head, big = "VOCÊ CHEGOU EM", info.reached or ""
-			foot = "O chefe espera por você!"
-		end
-	end
-	Ui.label(den, UDim2.fromScale(0.06, 0.05), UDim2.fromScale(0.88, 0.1), head, WHITE)
-	local mark = Ui.frame(den, UDim2.fromScale(0.5, 0.48), UDim2.fromScale(0.86, 0.66), INK)
-	mark.AnchorPoint = Ui.MID
-	mark.BackgroundTransparency = 1
-	Ui.label(mark, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), big, color)
-	stamp(
-		mark,
-		STAMP,
-		if not info.won then 0.5 elseif info.letter == "S" or info.letter == "SS" then 2 else 1
-	)
-	Ui.label(den, UDim2.fromScale(0.06, 0.82), UDim2.fromScale(0.88, 0.11), foot, WHITE)
 end
 
 local function build(target: ScreenGui)
-	root, sheet = Ui.sheet(target)
-	local note = info.note
-	Ui.label(
-		sheet,
-		UDim2.fromScale(0.05, 0.025),
-		UDim2.fromScale(0.9, if note then 0.075 else 0.105),
-		if info.won then "MASMORRA COMPLETA!" else "QUASE!",
-		YELLOW
-	)
-	if note then
-		Ui.label(sheet, UDim2.fromScale(0.05, 0.1), UDim2.fromScale(0.9, 0.042), note, ORANGE)
+	if root then
+		root:Destroy()
 	end
-	buildLeft()
+	view = Workspace.CurrentCamera.ViewportSize
+	local back = Ui.frame(target, UDim2.new(), UDim2.fromScale(1, 1), NIGHT)
+	back.BackgroundTransparency = 0.45
+	back.Active = true
+	back.Visible = false
+	root = back
+	local all = Ui.whole(back)
+	local W, H = all.w, all.h
+	local touch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	k = math.min(W / 1160, H / 530)
+	local rightW = 380 * k
+	buildLeft(all, W - rightW - 24 * k, touch)
+	buildRight(all, W - rightW, rightW, touch)
 
-	local old = info.best
-	stat(0.41, 0.18, "TEMPO", Ui.clock(info.time), if info.record then YELLOW else WHITE)
-	stat(0.605, 0.18, "MELHOR TEMPO", if old then Ui.clock(old) else "-", WHITE)
-	stat(0.8, 0.18, "MAIOR COMBO", tostring(info.combo), WHITE)
-	if info.record then
-		local badge =
-			Ui.frame(sheet, UDim2.fromScale(0.5, 0.176), UDim2.fromScale(0.172, 0.05), GREEN)
-		badge.AnchorPoint = Ui.MID
-		Ui.round(badge, 0.4)
-		Ui.outline(badge, INK, 2)
-		Ui.label(
-			badge,
-			UDim2.fromScale(0.05, 0.12),
-			UDim2.fromScale(0.9, 0.76),
-			"NOVO RECORDE",
-			WHITE
-		)
-		stamp(badge, BADGE, 0.5)
-	end
-
-	levelText = Ui.label(
-		sheet,
-		UDim2.fromScale(0.41, 0.31),
-		UDim2.fromScale(0.2, 0.055),
-		`NÍVEL {info.from.level}`,
-		WHITE
-	)
-	levelText.TextXAlignment = LEFT
-	local gain = Ui.label(
-		sheet,
-		UDim2.fromScale(0.62, 0.31),
-		UDim2.fromScale(0.36, 0.055),
-		if info.won then `+{info.xp} XP` else `+{info.xp} XP · você não perde nada`,
-		YELLOW
-	)
-	gain.TextXAlignment = RIGHT
-	local track = Ui.frame(sheet, UDim2.fromScale(0.41, 0.37), UDim2.fromScale(0.57, 0.04), SLATE)
-	Ui.round(track, 0.5)
-	Ui.outline(track, INK, 2)
-	fill = Ui.frame(
-		track,
-		UDim2.fromScale(0, 0),
-		UDim2.fromScale(math.clamp(info.from.progress, 0, 1), 1),
-		YELLOW
-	)
-	Ui.round(fill, 0.5)
-
-	missions = info.missions
-	buildMissions()
-	local back = on.back
-	local wide = if back then 0.24 else 0.37
-	Ui.button(
-		sheet,
-		UDim2.fromScale(0.02, 0.845),
-		UDim2.fromScale(wide, 0.135),
-		Ui.BLUE,
-		"EQUIPAMENTO",
-		function()
-			press(on.gear)
+	-- botões embaixo, à esquerda
+	local h = math.max(54 * k, if touch then 46 else 0)
+	local y = H - h - 20 * k
+	local x = 34 * k
+	local free = W - rightW - 24 * k - x
+	local small = math.min(190 * k, free * 0.27)
+	Ui.capsule(all, x, y, small, h, "Equipamento", false, function()
+		press(on.gear)
+	end)
+	backBox = Ui.capsule(all, x + small + 10 * k, y, small, h, "Acampamento", false, function()
+		if on.back then
+			press(on.back)
 		end
-	)
-	if back then
-		Ui.button(
-			sheet,
-			UDim2.fromScale(0.28, 0.845),
-			UDim2.fromScale(0.24, 0.135),
-			SLATE,
-			"ESCOLHER",
-			function()
-				press(back)
-			end
-		)
-	end
-	Ui.button(
-		sheet,
-		UDim2.fromScale(if back then 0.54 else 0.41, 0.845),
-		UDim2.fromScale(if back then 0.44 else 0.57, 0.135),
-		ORANGE,
-		info.main,
-		function()
-			press(on.main)
-		end
-	)
-	fillXp()
+	end).frame
+	local mainX = x + (small + 10 * k) * 2
+	local main = Ui.capsule(all, mainX, y, x + free - mainX, h, "", true, function()
+		press(on.main)
+	end)
+	mainText = Ui.write(main, h * 0.35, h * 0.26, main.w - h * 0.7, h * 0.48, "", WHITE)
 end
 
--- --------------------------------------------------------------- interface
-
-function Result.open(newInfo: Info, actions: Actions)
-	info, on = newInfo, actions
-	turn += 1
-	table.clear(rows)
+-- Monta a tela sem mostrar. Chame durante o carregamento: depois, abrir é na hora.
+function Result.prepare()
 	local target = screen
 	if not target then
 		target = Ui.screen("Result")
 		screen = target
 		UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-			if processed or not root then
+			if processed or not shown then
 				return
 			end
 			local key = input.KeyCode
@@ -363,38 +458,76 @@ function Result.open(newInfo: Info, actions: Actions)
 				press(on.main)
 			elseif key == Enum.KeyCode.I or key == Enum.KeyCode.ButtonY then
 				press(on.gear)
+			elseif key == Enum.KeyCode.Backspace or key == Enum.KeyCode.ButtonB then
+				if on.back then
+					press(on.back)
+				end
 			end
 		end)
 	end
-	if root then
-		root:Destroy()
+	if not root or view ~= Workspace.CurrentCamera.ViewportSize then
+		build(target :: ScreenGui)
 	end
-	ready = os.clock() + GUARD
-	Hud.setVisible(false)
-	build(target :: ScreenGui)
 end
 
--- Resposta do servidor depois de um RECEBER (ou missão que mudou).
+-- --------------------------------------------------------------- interface
+
+function Result.open(newInfo: Info, actions: Actions)
+	info, on = newInfo, actions
+	Result.prepare()
+	turn += 1
+	shown = true
+	missions = newInfo.missions
+	for _, row in rows do
+		row.asked = -ASK_AGAIN
+	end
+	ready = os.clock() + GUARD
+	drawLeft()
+	drawRight()
+	drawMissions()
+	backBox.Visible = actions.back ~= nil
+	mainText.Text = newInfo.main
+	if root then
+		root.Visible = true
+	end
+	Ui.cover("Result", true)
+	local great = newInfo.letter == "S" or newInfo.letter == "SS"
+	stamp(if not newInfo.won then 0.5 elseif great then 2 else 1)
+	fillXp()
+end
+
+-- Resposta do servidor depois de um "Receber" (ou missão que mudou).
 function Result.setMissions(list: { Ui.Mission })
 	missions = list
-	if root then
-		buildMissions()
+	if shown then
+		for i, row in rows do
+			if list[i] and list[i].claimed then
+				row.asked = -ASK_AGAIN
+			end
+		end
+		drawMissions()
 	end
+end
+
+-- Enquadramento da Lia para CameraRig.portrait: ela fica entre a tabela e os botões.
+function Result.framing(): (number, number, number)
+	return 0.33, 17, 3.4
 end
 
 function Result.close()
-	if root then
-		root:Destroy()
-		root = nil
+	if shown then
+		shown = false
 		turn += 1
-		table.clear(rows)
-		Hud.setVisible(true)
+		if root then
+			root.Visible = false
+		end
+		Ui.cover("Result", false)
 		Controls.clear() -- o toque que fechou não vira tiro
 	end
 end
 
 function Result.isOpen(): boolean
-	return root ~= nil
+	return shown
 end
 
 return Result
