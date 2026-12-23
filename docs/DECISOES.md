@@ -73,3 +73,8 @@ A camada da frente nunca pode esconder inimigo, tiro, aviso de golpe ou botão. 
 
 ## Habilidades, regra do dono
 - **As habilidades não podem lembrar a personagem do jogo concorrente.** Leque, perfurante, chuva, "ataque duplo" e agarrar são provisórios e vão sair. Proposta em [HABILIDADES.md](HABILIDADES.md); nada novo nas habilidades antes de ele aprovar.
+
+## Trabalho na personagem, regra do dono
+- Aprovou o **movimento do cabelo** (corrente). O responsável (papel 02) continua vendo detalhes e melhorando sempre.
+- **Fotos e vídeos do trabalho na personagem usam a Lia sem armadura**, para ver melhor os detalhes do modelo.
+- Antes de mexer nas habilidades: entender a árvore da Season 3. Estudo e proposta em [ARVORE.md](ARVORE.md).
