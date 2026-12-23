@@ -68,3 +68,5 @@ A camada da frente nunca pode esconder inimigo, tiro, aviso de golpe ou botão. 
 - **Lia detalhada** (docs/fotos/lia-detalhada.png): o dono achou melhor que a atual, mas quer **melhorar mais** e vai mandar um novo prompt. Não refazer a Lia nem levar o detalhe para armaduras e monstros antes dele. O teste está em `versoes/lia-detalhada/`.
 
 - O prompt chegou: é o do estúdio de 20 agentes (docs/ESTUDIO.md). O papel 02 melhora a Lia a partir do teste detalhado e mostra ao dono antes de trocar no jogo.
+
+- **Lia versão 2 no jogo** (docs/fotos/lia-nova.png): peças em cunha dão mechas pontudas, queixo afinado e saia rodada; roupa inicial refeita; pés no macacão. Falta levar o mesmo nível à Guardiã, aos outros penteados e aos monstros.

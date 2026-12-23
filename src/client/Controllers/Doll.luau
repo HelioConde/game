@@ -535,6 +535,7 @@ function Doll.dress(d: Doll, outfit: Outfits.Outfit)
 			part.Transparency = if d.ghost then 0.7 else 0
 			d.parts[i] = part
 		end
+		part.Shape = if item.shape == "wedge" then Enum.PartType.Wedge else Enum.PartType.Block
 		-- já nasce no lugar, sem piscar na origem do mapa
 		d.frames[i] = d.joints[joint].world * (if d.side < 0 then flipped else offset)
 		part.CFrame = d.frames[i]

@@ -26,6 +26,7 @@ export type Block = {
 	paint: string, -- papel da cor
 	turn: Vec?,
 	shade: number?, -- -1 escurece até preto, 1 clareia até branco
+	shape: string?, -- "wedge" (cunha); sem isto, bloco
 }
 
 export type Joint = { name: string, parent: string?, at: Vec }
@@ -75,13 +76,14 @@ export type Outfit = {
 }
 
 -- Bloco pronto para desenhar, com a cor já decidida ({ r, g, b } de 0 a 255).
-export type Painted = { joint: string, size: Vec, at: Vec, turn: Vec, color: Vec }
+export type Painted = { joint: string, size: Vec, at: Vec, turn: Vec, color: Vec, shape: string? }
 
 local SLOTS = { "elmo", "peito", "calca", "luvas", "botas", "capa", "arma" }
 local ACCESSORIES = { "cabeca", "mascara", "costas" }
 local CLOTH = { "primary", "secondary", "accent" } -- cor de quem veste
 local MATERIALS: { [string]: string } = { -- iguais em todo mundo
 	metal = "FFC846",
+	blush = "F2A38E",
 	leather = "A65A1A",
 	sole = "4A3440",
 }
@@ -363,24 +365,295 @@ local HAIRS: { [string]: { Block } } = {
 	),
 }
 
--- Corpo novo: olhos maiores, com brilho, e rosto afinando no queixo.
+-- ------------------------------------------------ corte fino: cunhas e mechas
+
+-- Direções da cunha. O nome diz para onde a ponta vai e de que lado fica a borda
+-- reta: x = para os lados, z = para a frente e para trás.
+local WEDGES: { [string]: { Vec } } = {
+	["cima x+"] = { { 0, 0, -1 }, { 0, 1, 0 }, { 1, 0, 0 } },
+	["cima x-"] = { { 0, 0, 1 }, { 0, 1, 0 }, { -1, 0, 0 } },
+	["baixo x+"] = { { 0, 0, 1 }, { 0, -1, 0 }, { 1, 0, 0 } },
+	["baixo x-"] = { { 0, 0, -1 }, { 0, -1, 0 }, { -1, 0, 0 } },
+	["cima z+"] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
+	["cima z-"] = { { -1, 0, 0 }, { 0, 1, 0 }, { 0, 0, -1 } },
+	["baixo z+"] = { { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 } },
+	["baixo z-"] = { { 1, 0, 0 }, { 0, -1, 0 }, { 0, 0, -1 } },
+}
+
+-- Cunha com medidas na ordem de sempre (largura, altura, profundidade). `lean`
+-- inclina para a frente ou para trás e `tilt` para os lados, em graus.
+local function wedge(
+	joint: string,
+	size: Vec,
+	at: Vec,
+	paint: string,
+	shade: number?,
+	way: string,
+	tilt: number?,
+	lean: number?
+): Block
+	local base = WEDGES[way]
+	local sideways = string.find(way, "x", 1, true) ~= nil
+	local a, l = math.rad(tilt or 0), math.rad(lean or 0)
+	local function spin(v: Vec): Vec
+		local y = v[2] * math.cos(l) - v[3] * math.sin(l)
+		local z = v[2] * math.sin(l) + v[3] * math.cos(l)
+		return { v[1] * math.cos(a) - y * math.sin(a), v[1] * math.sin(a) + y * math.cos(a), z }
+	end
+	local x, y, z = spin(base[1]), spin(base[2]), spin(base[3])
+	-- matriz de volta para ângulos na ordem X, Y, Z
+	local turn: Vec
+	if math.abs(z[1]) > 0.9999 then
+		turn = { math.atan2(y[3], y[2]), math.asin(math.clamp(z[1], -1, 1)), 0 }
+	else
+		turn = { math.atan2(-z[2], z[3]), math.asin(z[1]), math.atan2(-y[1], x[1]) }
+	end
+	return {
+		joint = joint,
+		size = if sideways then { size[3], size[2], size[1] } else size,
+		at = at,
+		paint = paint,
+		shade = shade,
+		turn = { math.deg(turn[1]), math.deg(turn[2]), math.deg(turn[3]) },
+		shape = "wedge",
+	}
+end
+
+-- Mecha: um bloco e uma ponta em cunha, presa pela raiz em `at`.
+-- edge: lado da borda reta ("x+", "x-", "z+" ou "z-").
+local function lock(
+	joint: string,
+	size: Vec,
+	at: Vec,
+	edge: string,
+	shade: number?,
+	tilt: number?,
+	lean: number?,
+	tip: number?
+): { Block }
+	local a, l = math.rad(tilt or 0), math.rad(lean or 0)
+	local long = size[2]
+	local point = long * (tip or 0.55)
+	local solid = long - point
+	local function along(n: number): Vec
+		local y, z = -n * math.cos(l), -n * math.sin(l)
+		return { at[1] - y * math.sin(a), at[2] + y * math.cos(a), at[3] + z }
+	end
+	return {
+		b(
+			joint,
+			{ size[1], solid + 0.02, size[3] },
+			along(solid / 2),
+			"hair",
+			shade,
+			{ lean or 0, 0, tilt or 0 }
+		),
+		wedge(
+			joint,
+			{ size[1], point, size[3] },
+			along(solid + point / 2),
+			"hair",
+			shade,
+			"baixo " .. edge,
+			tilt,
+			lean
+		),
+	}
+end
+
+local function both(list: { Block }): { Block }
+	local out: { Block } = {}
+	for _, item in list do
+		table.insert(out, item)
+		local t = item.turn or { 0, 0, 0 }
+		local limb = string.match(item.joint, "^(%a+)R$")
+		table.insert(out, {
+			joint = if limb then limb .. "L" else item.joint,
+			size = item.size,
+			at = { -item.at[1], item.at[2], item.at[3] },
+			paint = item.paint,
+			shade = item.shade,
+			turn = { t[1], -t[2], -t[3] },
+			shape = item.shape,
+		})
+	end
+	return out
+end
+
 local SLIM_FACE = join(
 	{
-		b("head", { 1.12, 0.5, 1.2 }, { 0, 0.27, -0.05 }, "skin"),
-		b("head", { 0.2, 0.07, 0.06 }, { 0, 0.16, -0.65 }, "ink"),
-		b("torso", { 0.36, 0.4, 0.36 }, { 0, 1.92, 0 }, "skin"),
+		-- queixo afinando
+		b("head", { 0.66, 0.44, 1.16 }, { 0, 0.2, -0.08 }, "skin"),
+		b("head", { 0.06, 0.08, 0.06 }, { 0, 0.42, -0.68 }, "skin", -0.2),
+		b("head", { 0.16, 0.06, 0.06 }, { 0, 0.2, -0.665 }, "ink"),
+		b("torso", { 0.32, 0.4, 0.32 }, { 0, 1.92, 0.02 }, "skin", -0.1),
+		b("head", { 0.13, 0.17, 0.06 }, { 0.42, 0.82, -0.765 }, "white"),
+		b("head", { 0.13, 0.17, 0.06 }, { -0.24, 0.82, -0.765 }, "white"),
+		b("head", { 0.07, 0.08, 0.06 }, { 0.24, 0.56, -0.765 }, "white"),
+		b("head", { 0.07, 0.08, 0.06 }, { -0.42, 0.56, -0.765 }, "white"),
 	},
-	pair("head", { 0.48, 0.58, 0.06 }, { 0.36, 0.64, -0.67 }, "white"),
-	pair("head", { 0.33, 0.56, 0.06 }, { 0.32, 0.63, -0.7 }, "eyes"),
-	pair("head", { 0.33, 0.2, 0.06 }, { 0.32, 0.46, -0.72 }, "eyesLight"),
-	pair("head", { 0.17, 0.26, 0.06 }, { 0.32, 0.62, -0.74 }, "ink"),
-	pair("head", { 0.54, 0.13, 0.08 }, { 0.37, 0.96, -0.71 }, "ink", nil, { 0, 0, -6 }),
-	pair("head", { 0.24, 0.08, 0.05 }, { 0.44, 0.27, -0.64 }, "skin", -0.14),
-	{
-		b("head", { 0.15, 0.19, 0.06 }, { 0.39, 0.79, -0.76 }, "white"),
-		b("head", { 0.15, 0.19, 0.06 }, { -0.25, 0.79, -0.76 }, "white"),
-	}
+	both({
+		wedge("head", { 0.36, 0.42, 1.16 }, { 0.51, 0.21, -0.08 }, "skin", nil, "baixo x-"),
+		b("head", { 0.07, 0.06, 0.06 }, { 0.105, 0.22, -0.665 }, "ink", nil, { 0, 0, 34 }),
+		b("head", { 0.1, 0.3, 0.24 }, { 0.72, 0.72, 0.02 }, "skin", -0.12),
+		-- olho: branco, íris em três tons, pupila
+		b("head", { 0.46, 0.56, 0.06 }, { 0.36, 0.68, -0.67 }, "white"),
+		b("head", { 0.36, 0.56, 0.06 }, { 0.33, 0.68, -0.69 }, "eyes", -0.45),
+		b("head", { 0.3, 0.44, 0.06 }, { 0.33, 0.66, -0.705 }, "eyes"),
+		b("head", { 0.3, 0.2, 0.06 }, { 0.33, 0.52, -0.72 }, "eyesLight"),
+		b("head", { 0.18, 0.07, 0.06 }, { 0.33, 0.445, -0.73 }, "eyesLight", 0.5),
+		b("head", { 0.14, 0.26, 0.06 }, { 0.33, 0.7, -0.735 }, "ink"),
+		-- cílio grosso com a ponta puxada para fora
+		b("head", { 0.44, 0.1, 0.06 }, { 0.36, 0.98, -0.71 }, "ink", nil, { 0, 0, -4 }),
+		wedge("head", { 0.2, 0.2, 0.06 }, { 0.64, 1.0, -0.71 }, "ink", nil, "cima x-", 24),
+		b("head", { 0.06, 0.2, 0.06 }, { 0.585, 0.87, -0.69 }, "ink"),
+		b("head", { 0.24, 0.06, 0.06 }, { 0.38, 0.39, -0.69 }, "ink", 0.3),
+		b("head", { 0.34, 0.06, 0.06 }, { 0.37, 1.13, -0.69 }, "hair", -0.5, { 0, 0, 8 }),
+		b("head", { 0.2, 0.06, 0.06 }, { 0.5, 0.33, -0.672 }, "blush"),
+	})
 )
+
+local FINE_HAIR = join(
+	{
+		-- cúpula: bloco com bordas chanfradas
+		b("head", { 1.7, 0.66, 1.62 }, { 0, 1.38, 0.08 }, "hair"),
+		b("head", { 1.12, 0.26, 1.1 }, { 0, 1.83, 0.08 }, "hair"),
+		wedge("head", { 1.12, 0.26, 0.26 }, { 0, 1.83, -0.6 }, "hair", 0.1, "cima z+"),
+		wedge("head", { 1.12, 0.26, 0.26 }, { 0, 1.83, 0.76 }, "hair", -0.12, "cima z-"),
+		b("head", { 1.5, 1.05, 0.36 }, { 0, 0.84, 0.72 }, "hair", -0.3),
+		-- brilho
+		b("head", { 0.5, 0.075, 0.06 }, { -0.36, 1.6, -0.74 }, "hair", 0.4),
+		b("head", { 0.3, 0.075, 0.06 }, { 0.12, 1.6, -0.74 }, "hair", 0.5),
+		b("head", { 0.12, 0.075, 0.06 }, { 0.4, 1.6, -0.74 }, "hair", 0.4),
+	},
+	both({
+		wedge("head", { 0.29, 0.26, 1.1 }, { 0.705, 1.83, 0.08 }, "hair", -0.05, "cima x-"),
+	}),
+	-- fio rebelde
+	{
+		wedge("head", { 0.16, 0.5, 0.12 }, { 0.1, 2.14, 0 }, "hair", 0.12, "cima x+", -32),
+		wedge("head", { 0.12, 0.32, 0.1 }, { -0.08, 2.06, 0.06 }, "hair", 0, "cima x-", 30),
+	},
+	-- franja: pontas alternadas, a do meio desce entre os olhos
+	lock("head", { 0.34, 0.78, 0.14 }, { -0.68, 1.5, -0.74 }, "x-", -0.16, -5),
+	lock("head", { 0.42, 0.58, 0.16 }, { -0.42, 1.5, -0.78 }, "x-", 0.1, -9),
+	lock("head", { 0.4, 0.8, 0.18 }, { -0.1, 1.5, -0.8 }, "x+", -0.02, -3),
+	lock("head", { 0.36, 0.54, 0.16 }, { 0.2, 1.5, -0.78 }, "x-", 0.14, 9),
+	lock("head", { 0.4, 0.62, 0.18 }, { 0.46, 1.5, -0.79 }, "x+", -0.1, 9),
+	lock("head", { 0.32, 0.8, 0.14 }, { 0.7, 1.5, -0.74 }, "x+", 0.08, 5),
+	-- lados do rosto e atrás da orelha
+	both(lock("head", { 0.24, 1.75, 0.3 }, { 0.8, 1.46, -0.56 }, "x+", 0.12, 1, 0, 0.62)),
+	both(lock("head", { 0.2, 1, 0.34 }, { 0.84, 1.46, -0.24 }, "z+", -0.2, 2, 0, 0.6)),
+	both(lock("head", { 0.22, 1.5, 0.4 }, { 0.83, 1.46, 0.1 }, "z+", 0.04, 4, 0, 0.5)),
+	both(lock("head", { 0.2, 1.2, 0.34 }, { 0.84, 1.46, 0.42 }, "z-", -0.14, 5, 0, 0.5)),
+	both(lock("head", { 0.2, 1.8, 0.4 }, { 0.8, 1.46, 0.68 }, "z-", -0.04, 6, 4, 0.5)),
+	-- nuca
+	both(lock("head", { 0.4, 1.55, 0.2 }, { 0.5, 1.2, 0.92 }, "x+", -0.18, 8, 4, 0.5)),
+	lock("head", { 0.5, 1.4, 0.2 }, { 0, 1.2, 0.96 }, "x-", -0.26, 0, 4, 0.5),
+	-- rabo de cavalo: sai para trás e cai em mechas de tamanhos diferentes
+	{
+		b("hair", { 0.56, 0.95, 0.5 }, { 0, 0.02, 0.5 }, "hair", 0.02, { -58, 0, 0 }),
+		b("hair", { 0.6, 0.8, 0.46 }, { 0, -0.42, 0.88 }, "hair", -0.04, { -14, 0, 0 }),
+		b("hair", { 0.2, 0.9, 0.1 }, { -0.14, 0.24, 0.62 }, "hair", 0.3, { -58, 0, 0 }),
+	},
+	lock("hair", { 0.44, 2.1, 0.4 }, { 0, -0.7, 0.92 }, "z+", 0.06, 0, 6, 0.6),
+	lock("hair", { 0.34, 1.75, 0.38 }, { 0.26, -0.6, 0.88 }, "z-", -0.16, 8, -4, 0.6),
+	lock("hair", { 0.34, 1.9, 0.38 }, { -0.26, -0.6, 0.88 }, "z-", -0.06, -9, -8, 0.6),
+	lock("hair", { 0.2, 1.5, 0.12 }, { -0.1, -0.5, 1.14 }, "x-", 0.26, -6, -2, 0.65),
+	lock("hair", { 0.2, 1.2, 0.3 }, { 0.42, -0.2, 0.8 }, "z-", 0.1, 16, -18, 0.6)
+)
+
+-- Roupa de aprendiz no corte fino
+local FINE_ELMO = {
+	b("head", { 1.8, 0.13, 1.7 }, { 0, 1.47, 0.08 }, "secondary"),
+	b("head", { 1.56, 0.13, 0.06 }, { 0, 1.47, -0.885 }, "secondary"),
+	b("hair", { 0.24, 0.26, 0.24 }, { 0, 0.12, 0.42 }, "metal"),
+	b("head", { 0.14, 0.24, 0.24 }, { 0.92, 1.44, 0 }, "metal", nil, { 45, 0, 0 }),
+	b("head", { 0.06, 0.13, 0.13 }, { 1, 1.44, 0 }, "accent", 0.3, { 45, 0, 0 }),
+	wedge("head", { 0.1, 1.15, 0.3 }, { 0.98, 1.86, 0.34 }, "accent", nil, "cima z+", -8, 34),
+	wedge("head", { 0.08, 0.8, 0.22 }, { 0.97, 1.66, 0.52 }, "accent", 0.35, "cima z-", -8, 52),
+}
+local FINE_PEITO = join(
+	{
+		b("torso", { 1.1, 0.9, 0.66 }, { 0, 1.33, 0 }, "primary"),
+		b("torso", { 0.78, 0.62, 0.52 }, { 0, 0.66, 0 }, "primary", -0.1),
+		b("torso", { 0.28, 0.86, 0.06 }, { 0, 1.33, -0.34 }, "secondary"),
+		b("torso", { 0.06, 0.86, 0.06 }, { 0.155, 1.33, -0.36 }, "metal"),
+		b("torso", { 0.06, 0.86, 0.06 }, { -0.155, 1.33, -0.36 }, "metal"),
+		b("torso", { 0.09, 0.09, 0.06 }, { 0, 1.42, -0.38 }, "metal", nil, { 0, 0, 45 }),
+		b("torso", { 0.09, 0.09, 0.06 }, { 0, 1.2, -0.38 }, "metal", nil, { 0, 0, 45 }),
+		b("torso", { 0.09, 0.09, 0.06 }, { 0, 0.98, -0.38 }, "metal", nil, { 0, 0, 45 }),
+		b("torso", { 0.86, 0.5, 0.56 }, { 0, 0.62, 0.02 }, "leather", -0.1),
+		b("torso", { 0.06, 0.42, 0.06 }, { 0.12, 0.62, -0.28 }, "metal"),
+		b("torso", { 0.06, 0.42, 0.06 }, { -0.12, 0.62, -0.28 }, "metal"),
+		b("torso", { 0.13, 1.34, 0.06 }, { 0, 1.24, -0.385 }, "leather", -0.15, { 0, 0, 40 }),
+	},
+	both({
+		wedge("torso", { 0.34, 0.34, 0.06 }, { 0.32, 1.6, -0.355 }, "primary", 0.12, "baixo x-"),
+		b("armR", { 0.5, 0.42, 0.52 }, { 0.02, -0.1, 0 }, "primary"),
+		wedge("armR", { 0.12, 0.42, 0.5 }, { 0.32, -0.1, 0 }, "primary", -0.06, "cima x-"),
+		b("armR", { 0.56, 0.12, 0.54 }, { 0.05, -0.36, 0 }, "secondary"),
+		b("armR", { 0.58, 0.06, 0.56 }, { 0.05, -0.31, 0 }, "metal"),
+	})
+)
+local FINE_CALCA = join(
+	{
+		b("hips", { 1.02, 0.18, 0.66 }, { 0, 0.3, 0 }, "accent", -0.45),
+		b("hips", { 0.26, 0.26, 0.06 }, { 0, 0.3, -0.34 }, "metal"),
+		b("hips", { 0.13, 0.13, 0.07 }, { 0, 0.3, -0.35 }, "leather", -0.4),
+		b("hips", { 0.26, 0.3, 0.2 }, { -0.44, 0.1, -0.36 }, "leather"),
+		b("hips", { 0.29, 0.12, 0.23 }, { -0.44, 0.22, -0.36 }, "leather", -0.3),
+		b("hips", { 0.07, 0.07, 0.06 }, { -0.44, 0.15, -0.485 }, "metal"),
+		b("hips", { 0.98, 0.72, 0.64 }, { 0, -0.12, 0 }, "secondary", -0.1),
+		wedge("hips", { 0.98, 0.68, 0.24 }, { 0, -0.12, -0.42 }, "secondary", 0.02, "cima z+"),
+		wedge("hips", { 0.98, 0.68, 0.24 }, { 0, -0.12, 0.42 }, "secondary", -0.18, "cima z-"),
+		b("hips", { 1.42, 0.1, 1.08 }, { 0, -0.5, 0 }, "primary"),
+		b("hips", { 1.45, 0.06, 1.11 }, { 0, -0.43, 0 }, "metal"),
+	},
+	both({
+		wedge("hips", { 0.24, 0.68, 0.62 }, { 0.6, -0.12, 0 }, "secondary", -0.04, "cima x-"),
+		b("hips", { 0.06, 0.6, 0.06 }, { 0.16, -0.14, -0.46 }, "secondary", -0.35, { 19, 0, 0 }),
+		b("hips", { 0.06, 0.6, 0.06 }, { 0.36, -0.14, -0.46 }, "secondary", -0.35, { 19, 0, 0 }),
+	})
+)
+local FINE_LUVAS = both({
+	b("foreR", { 0.38, 0.42, 0.4 }, { 0, -0.52, 0 }, "secondary"),
+	b("foreR", { 0.46, 0.13, 0.48 }, { 0, -0.28, 0 }, "primary"),
+	b("foreR", { 0.4, 0.06, 0.42 }, { 0, -0.62, 0 }, "metal"),
+	b("foreR", { 0.34, 0.24, 0.38 }, { 0, -0.84, 0 }, "leather"),
+	b("foreR", { 0.3, 0.14, 0.09 }, { 0, -1.02, -0.14 }, "skin"),
+	b("foreR", { 0.3, 0.15, 0.09 }, { 0, -1.03, -0.035 }, "skin", -0.05),
+	b("foreR", { 0.3, 0.14, 0.09 }, { 0, -1.02, 0.07 }, "skin"),
+	b("foreR", { 0.3, 0.11, 0.08 }, { 0, -1.0, 0.165 }, "skin", -0.05),
+	b("foreR", { 0.14, 0.22, 0.12 }, { -0.16, -0.86, -0.22 }, "skin"),
+})
+local FINE_BOTAS = both({
+	b("shinR", { 0.46, 0.9, 0.5 }, { 0, -0.92, 0 }, "primary"),
+	b("shinR", { 0.56, 0.2, 0.6 }, { 0, -0.42, 0 }, "secondary"),
+	b("shinR", { 0.6, 0.06, 0.64 }, { 0, -0.33, 0 }, "metal"),
+	b("shinR", { 0.28, 0.06, 0.06 }, { 0, -0.8, -0.265 }, "leather", nil, { 0, 0, 17 }),
+	b("shinR", { 0.28, 0.06, 0.06 }, { 0, -0.92, -0.265 }, "leather", nil, { 0, 0, -17 }),
+	b("shinR", { 0.28, 0.06, 0.06 }, { 0, -1.04, -0.265 }, "leather", nil, { 0, 0, 17 }),
+	b("shinR", { 0.5, 0.11, 0.54 }, { 0, -1.24, 0 }, "leather"),
+	b("shinR", { 0.15, 0.15, 0.06 }, { 0, -1.24, -0.29 }, "metal"),
+	b("shinR", { 0.48, 0.32, 0.58 }, { 0, -1.46, 0 }, "primary"),
+	b("shinR", { 0.48, 0.14, 0.36 }, { 0, -1.56, -0.46 }, "secondary"),
+	wedge("shinR", { 0.48, 0.2, 0.36 }, { 0, -1.4, -0.46 }, "secondary", 0.1, "cima z+"),
+	b("shinR", { 0.52, 0.09, 0.98 }, { 0, -1.67, -0.17 }, "sole"),
+	b("shinR", { 0.5, 0.1, 0.3 }, { 0, -1.74, 0.16 }, "sole", -0.2),
+})
+local FINE_CAPA = {
+	b("torso", { 0.94, 0.24, 0.82 }, { 0, 1.84, 0 }, "accent"),
+	b("torso", { 0.8, 0.14, 0.7 }, { 0, 1.99, 0 }, "accent", 0.18),
+	b("torso", { 0.26, 0.24, 0.16 }, { 0.3, 1.78, -0.38 }, "accent", -0.15, { 0, 0, 12 }),
+	wedge("cape", { 0.34, 1.5, 0.1 }, { -0.24, -0.75, 0.12 }, "accent", -0.06, "baixo x-", -6, 8),
+	wedge("cape", { 0.3, 1.15, 0.1 }, { 0.1, -0.6, 0.16 }, "accent", -0.2, "baixo x+", 5, 10),
+}
+-- sapatilha da malha: sem botas, ainda há pés
+local FEET = both({
+	b("shinR", { 0.36, 0.2, 0.5 }, { 0, -1.6, 0 }, "suit", -0.25),
+	wedge("shinR", { 0.36, 0.2, 0.28 }, { 0, -1.6, -0.39 }, "suit", -0.15, "cima z+"),
+})
 
 -- Volume em camadas: base escura atrás, massa principal e uma faixa de brilho.
 local SLIM_CROWN = join({
@@ -390,23 +663,7 @@ local SLIM_CROWN = join({
 	b("head", { 1.5, 0.12, 0.06 }, { 0.05, 1.62, -0.76 }, "hair", 0.25),
 }, pair("head", { 0.5, 0.6, 0.4 }, { 0.6, 0.3, 0.85 }, "hair", -0.28, { 22, 0, 14 }))
 local SLIM_HAIRS: { [string]: { Block } } = {
-	rabo = join(
-		SLIM_CROWN,
-		{
-			-- franja em mechas de tamanhos diferentes
-			b("head", { 0.5, 0.52, 0.2 }, { 0.08, 1.24, -0.77 }, "hair", nil, { 0, 0, -8 }),
-			b("head", { 0.44, 0.44, 0.2 }, { -0.36, 1.27, -0.76 }, "hair", nil, { 0, 0, -26 }),
-			b("head", { 0.44, 0.5, 0.2 }, { 0.54, 1.24, -0.75 }, "hair", nil, { 0, 0, 22 }),
-			-- rabo em três partes, afinando
-			b("hair", { 0.74, 1.05, 0.64 }, { 0, -0.5, 0.06 }, "hair"),
-			b("hair", { 0.62, 1.05, 0.54 }, { 0, -1.4, 0.02 }, "hair", -0.12, { 6, 0, 0 }),
-			b("hair", { 0.4, 0.9, 0.34 }, { 0, -2.2, 0.08 }, "hair", -0.28, { -10, 0, 0 }),
-			b("hair", { 0.26, 1.5, 0.1 }, { 0.1, -0.95, 0.36 }, "hair", 0.3, { 3, 0, 0 }),
-		},
-		pair("head", { 0.22, 1, 0.8 }, { 0.8, 0.95, 0.26 }, "hair"),
-		pair("head", { 0.22, 1.05, 0.28 }, { 0.8, 0.72, -0.5 }, "hair", nil, { 0, 0, -5 }),
-		pair("head", { 0.16, 0.7, 0.2 }, { 0.8, 0.1, -0.5 }, "hair", -0.28, { 0, 0, 8 })
-	),
+	rabo = FINE_HAIR,
 	curto = join(
 		SLIM_CROWN,
 		{
@@ -485,12 +742,7 @@ local PIECES: { [string]: Piece } = {
 			b("hair", { 1.1, 0.36, 0.5 }, { 0, 0, 0 }, "secondary"),
 			b("head", { 0.16, 1, 0.36 }, { 1.1, 1.95, 0.2 }, "accent", nil, { 25, 0, -8 }),
 		},
-		slim = {
-			b("head", { 1.78, 0.14, 1.74 }, { 0, 1.42, 0.06 }, "secondary"),
-			b("hair", { 0.98, 0.3, 0.8 }, { 0, 0.02, 0.05 }, "secondary"),
-			b("head", { 0.12, 1.05, 0.3 }, { 0.98, 1.62, 0.5 }, "accent", nil, { 58, 0, -8 }),
-			b("head", { 0.14, 0.24, 0.24 }, { 0.94, 1.42, 0 }, "metal", nil, { 45, 0, 0 }),
-		},
+		slim = FINE_ELMO,
 	},
 	aprendiz_peito = {
 		name = "Colete de Aprendiz",
@@ -501,18 +753,7 @@ local PIECES: { [string]: Piece } = {
 			b("torso", { 1.42, 0.28, 0.98 }, { 0, 0.36, 0 }, "accent", -0.5),
 			b("torso", { 0.36, 0.34, 0.1 }, { 0, 0.36, -0.5 }, "metal"),
 		}, pair("arm", { 0.62, 0.7, 0.66 }, { 0, -0.22, 0 }, "primary")),
-		slim = join(
-			{
-				b("torso", { 1.1, 0.9, 0.66 }, { 0, 1.33, 0 }, "primary"),
-				b("torso", { 0.76, 0.66, 0.52 }, { 0, 0.66, 0 }, "primary", -0.08),
-				b("torso", { 0.26, 0.84, 0.06 }, { 0, 1.33, -0.34 }, "secondary"),
-				b("torso", { 0.84, 0.2, 0.6 }, { 0, 0.42, 0 }, "accent", -0.5),
-				b("torso", { 0.24, 0.26, 0.08 }, { 0, 0.42, -0.32 }, "metal"),
-				b("torso", { 0.15, 1.3, 0.06 }, { 0, 1.28, -0.37 }, "leather", nil, { 0, 0, 40 }),
-			},
-			pair("arm", { 0.5, 0.56, 0.52 }, { 0.02, -0.14, 0 }, "primary"),
-			pair("arm", { 0.52, 0.13, 0.54 }, { 0.02, -0.46, 0 }, "secondary")
-		),
+		slim = FINE_PEITO,
 	},
 	aprendiz_calca = {
 		name = "Saia de Aprendiz",
@@ -521,23 +762,13 @@ local PIECES: { [string]: Piece } = {
 			b("hips", { 1.6, 0.4, 1.12 }, { 0, 0.05, 0 }, "secondary"),
 			b("hips", { 1.8, 0.24, 1.3 }, { 0, -0.24, 0 }, "primary"),
 		},
-		slim = join({
-			b("hips", { 1.06, 0.42, 0.68 }, { 0, 0.12, 0 }, "secondary"),
-			b("hips", { 1.24, 0.42, 0.86 }, { 0, -0.24, 0 }, "secondary"),
-			b("hips", { 1.34, 0.16, 0.96 }, { 0, -0.5, 0 }, "primary"),
-		}),
+		slim = FINE_CALCA,
 	},
 	aprendiz_luvas = {
 		name = "Luvas de Aprendiz",
 		slot = "luvas",
 		blocks = pair("arm", { 0.62, 0.62, 0.66 }, { 0, -1.15, 0 }, "secondary"),
-		slim = join(
-			pair("fore", { 0.4, 0.5, 0.42 }, { 0, -0.5, 0 }, "secondary"),
-			pair("fore", { 0.46, 0.14, 0.48 }, { 0, -0.24, 0 }, "primary"),
-			-- mão fechada, com polegar
-			pair("fore", { 0.36, 0.34, 0.4 }, { 0, -0.9, 0 }, "leather"),
-			pair("fore", { 0.16, 0.24, 0.16 }, { -0.16, -0.82, -0.22 }, "leather")
-		),
+		slim = FINE_LUVAS,
 	},
 	aprendiz_botas = {
 		name = "Botas de Aprendiz",
@@ -547,14 +778,7 @@ local PIECES: { [string]: Piece } = {
 			pair("leg", { 0.76, 0.3, 1.05 }, { 0, -1.55, -0.12 }, "secondary"),
 			pair("leg", { 0.78, 0.09, 1.08 }, { 0, -1.66, -0.12 }, "sole")
 		),
-		slim = join(
-			pair("shin", { 0.5, 0.95, 0.54 }, { 0, -0.95, 0 }, "primary"),
-			pair("shin", { 0.62, 0.26, 0.66 }, { 0, -0.42, 0 }, "secondary"),
-			pair("shin", { 0.54, 0.12, 0.58 }, { 0, -1.24, 0 }, "leather"),
-			pair("shin", { 0.52, 0.28, 0.66 }, { 0, -1.5, -0.04 }, "primary"),
-			pair("shin", { 0.54, 0.24, 0.42 }, { 0, -1.53, -0.46 }, "secondary"),
-			pair("shin", { 0.56, 0.12, 0.96 }, { 0, -1.69, -0.18 }, "sole")
-		),
+		slim = FINE_BOTAS,
 	},
 	aprendiz_capa = {
 		name = "Cachecol de Aprendiz",
@@ -563,11 +787,7 @@ local PIECES: { [string]: Piece } = {
 			b("torso", { 1.3, 0.36, 1.12 }, { 0, 1.66, 0 }, "accent"),
 			b("cape", { 0.5, 1.2, 0.16 }, { -0.3, -0.5, 0.1 }, "accent", -0.15),
 		},
-		slim = {
-			b("torso", { 0.9, 0.3, 0.8 }, { 0, 1.82, 0 }, "accent"),
-			b("cape", { 0.4, 0.8, 0.1 }, { -0.2, -0.35, 0.06 }, "accent"),
-			b("cape", { 0.46, 0.75, 0.1 }, { -0.2, -1.05, 0.08 }, "accent", -0.18),
-		},
+		slim = FINE_CAPA,
 	},
 	aprendiz_arma = {
 		name = "Arco de Aprendiz",
@@ -941,11 +1161,15 @@ function Outfits.blocks(outfit: Outfit): { Painted }
 	assert(sheet, `personagem desconhecido: {outfit.character}`)
 	local shape = BODIES[sheet.body]
 	local out: { Painted } = {}
-	local function add(joint: string, part: Part, turn: Vec, color: Vec)
-		table.insert(
-			out,
-			{ joint = joint, size = part.size, at = part.at, turn = turn, color = color }
-		)
+	local function add(joint: string, part: Part, turn: Vec, color: Vec, kind: string?)
+		table.insert(out, {
+			joint = joint,
+			size = part.size,
+			at = part.at,
+			turn = turn,
+			color = color,
+			shape = kind,
+		})
 	end
 
 	-- debaixo da roupa há sempre uma malha: tirar uma peça nunca despe ninguém
@@ -964,7 +1188,7 @@ function Outfits.blocks(outfit: Outfit): { Painted }
 
 	local hair = Outfits.hair(outfit)
 	local lists: { { Block } } = if shape.slim
-		then { SLIM_FACE, SLIM_HAIRS[hair] }
+		then { SLIM_FACE, SLIM_HAIRS[hair], FEET }
 		else { FACE, sheet.details, HAIRS[hair] }
 	for _, id in Outfits.resolve(outfit) do
 		table.insert(lists, if shape.slim then PIECES[id].slim else PIECES[id].blocks)
@@ -976,7 +1200,7 @@ function Outfits.blocks(outfit: Outfit): { Painted }
 			add(block.joint, {
 				size = { size[1] * k[1], size[2] * k[2], size[3] * k[3] },
 				at = { at[1] * k[1], at[2] * k[2], at[3] * k[3] },
-			}, block.turn or still, Outfits.color(sheet, block.paint, block.shade))
+			}, block.turn or still, Outfits.color(sheet, block.paint, block.shade), block.shape)
 		end
 	end
 	return out

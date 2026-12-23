@@ -114,9 +114,10 @@ do
 	end
 end
 
--- rosto e cabelo também podem usar as cores da ficha; peças, só paleta e materiais
+-- rosto e cabelo também podem usar as cores da ficha; peças, só paleta, materiais e pele
+roles.skin = true -- luva sem dedos mostra a mão
 local bodyRoles = table.clone(roles)
-for _, r in { "skin", "hair", "eyes", "eyesLight", "ink", "white" } do
+for _, r in { "skin", "hair", "eyes", "eyesLight", "ink", "white", "blush" } do
 	bodyRoles[r] = true
 end
 check(Outfits.FACE, bodyRoles, "rosto")
