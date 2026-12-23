@@ -393,7 +393,7 @@ local function wedge(
 	lean: number?
 ): Block
 	local base = WEDGES[way]
-	local sideways = string.find(way, "x", 1, true) ~= nil
+	local sideways = string.sub(way, -2, -2) == "x"
 	local a, l = math.rad(tilt or 0), math.rad(lean or 0)
 	local function spin(v: Vec): Vec
 		local y = v[2] * math.cos(l) - v[3] * math.sin(l)
@@ -649,6 +649,157 @@ local FINE_CAPA = {
 	wedge("cape", { 0.34, 1.5, 0.1 }, { -0.24, -0.75, 0.12 }, "accent", -0.06, "baixo x-", -6, 8),
 	wedge("cape", { 0.3, 1.15, 0.1 }, { 0.1, -0.6, 0.16 }, "accent", -0.2, "baixo x+", 5, 10),
 }
+-- Guardiã no corte fino: placas com bordas em ponta, asas no diadema e capa longa
+local GUARD_ELMO = join(
+	{
+		b("head", { 1.8, 0.14, 1.7 }, { 0, 1.47, 0.08 }, "metal"),
+		b("head", { 1.56, 0.14, 0.07 }, { 0, 1.47, -0.885 }, "metal"),
+		-- crista central em ponta, com a pedra
+		b("head", { 0.3, 0.3, 0.08 }, { 0, 1.5, -0.95 }, "metal", -0.15, { 0, 0, 45 }),
+		b("head", { 0.2, 0.2, 0.1 }, { 0, 1.5, -0.98 }, "accent", 0.1, { 0, 0, 45 }),
+		b("hair", { 0.3, 0.3, 0.26 }, { 0, 0.12, 0.42 }, "metal"),
+		b("hair", { 0.16, 0.16, 0.3 }, { 0, 0.12, 0.44 }, "accent", nil, { 0, 0, 45 }),
+	},
+	both({
+		wedge("head", { 0.13, 0.56, 0.08 }, { 0.065, 1.86, -0.93 }, "metal", 0.1, "cima x-"),
+		wedge("head", { 0.12, 0.34, 0.07 }, { 0.3, 1.7, -0.92 }, "metal", nil, "cima x-", -12),
+		-- asas: três penas de cada lado, abrindo para trás
+		b("head", { 0.12, 0.3, 0.3 }, { 0.95, 1.47, 0.02 }, "metal", -0.1, { 45, 0, 0 }),
+		wedge("head", { 0.09, 1.2, 0.32 }, { 1, 1.98, 0.3 }, "metal", 0.1, "cima z+", -10, 28),
+		wedge(
+			"head",
+			{ 0.08, 0.98, 0.28 },
+			{ 1.03, 1.78, 0.5 },
+			"primary",
+			nil,
+			"cima z+",
+			-10,
+			48
+		),
+		wedge(
+			"head",
+			{ 0.08, 0.72, 0.24 },
+			{ 1.02, 1.56, 0.54 },
+			"accent",
+			nil,
+			"cima z+",
+			-10,
+			68
+		),
+	})
+)
+local GUARD_PEITO = join(
+	{
+		b("torso", { 1.12, 0.82, 0.68 }, { 0, 1.38, 0 }, "primary"),
+		-- peitoral de duas faces com friso
+		b("torso", { 1.16, 0.09, 0.74 }, { 0, 1.02, 0 }, "metal"),
+		b("torso", { 0.09, 0.72, 0.1 }, { 0, 1.4, -0.36 }, "metal"),
+		b("torso", { 0.3, 0.3, 0.09 }, { 0, 1.52, -0.39 }, "metal", -0.15, { 0, 0, 45 }),
+		b("torso", { 0.2, 0.2, 0.1 }, { 0, 1.52, -0.42 }, "accent", 0.15, { 0, 0, 45 }),
+		b("torso", { 0.8, 0.52, 0.54 }, { 0, 0.72, 0 }, "secondary", -0.05),
+		b("torso", { 0.84, 0.07, 0.58 }, { 0, 0.86, 0 }, "metal"),
+		b("torso", { 0.82, 0.07, 0.56 }, { 0, 0.68, 0 }, "metal"),
+		-- gola alta
+		b("torso", { 0.72, 0.2, 0.66 }, { 0, 1.88, 0.02 }, "metal"),
+		b("torso", { 0.78, 0.07, 0.72 }, { 0, 1.98, 0.02 }, "secondary"),
+	},
+	both({
+		wedge("torso", { 0.42, 0.42, 0.08 }, { 0.27, 1.22, -0.36 }, "primary", 0.12, "baixo x-"),
+		wedge("torso", { 0.5, 0.26, 0.08 }, { 0.3, 1.7, -0.36 }, "metal", nil, "baixo x+"),
+		-- ombreira: duas placas sobrepostas com a ponta para fora
+		b("armR", { 0.62, 0.34, 0.76 }, { 0.12, 0.16, 0 }, "metal", nil, { 0, 0, -14 }),
+		wedge("armR", { 0.34, 0.34, 0.74 }, { 0.56, 0.05, 0 }, "metal", 0.12, "cima x-", -14),
+		b("armR", { 0.66, 0.08, 0.8 }, { 0.12, 0, 0 }, "secondary", nil, { 0, 0, -14 }),
+		b("armR", { 0.54, 0.3, 0.64 }, { 0.1, -0.16, 0 }, "primary", nil, { 0, 0, -8 }),
+		wedge("armR", { 0.22, 0.3, 0.62 }, { 0.46, -0.21, 0 }, "primary", 0.08, "cima x-", -8),
+		b("armR", { 0.2, 0.2, 0.08 }, { 0.2, 0.17, -0.4 }, "accent", nil, { 0, 0, 45 }),
+		wedge("armR", { 0.12, 0.62, 0.3 }, { 0.42, 0.52, 0.1 }, "metal", 0.15, "cima z+", -24, 20),
+		b("armR", { 0.4, 0.5, 0.42 }, { 0, -0.5, 0 }, "primary", -0.12),
+		b("armR", { 0.44, 0.08, 0.46 }, { 0, -0.7, 0 }, "metal"),
+	})
+)
+local GUARD_CALCA = join(
+	{
+		b("hips", { 1.06, 0.2, 0.7 }, { 0, 0.28, 0 }, "metal"),
+		b("hips", { 0.34, 0.34, 0.1 }, { 0, 0.26, -0.37 }, "metal", -0.15, { 0, 0, 45 }),
+		b("hips", { 0.2, 0.2, 0.12 }, { 0, 0.26, -0.4 }, "accent", 0.1, { 0, 0, 45 }),
+		b("hips", { 0.98, 0.5, 0.64 }, { 0, 0, 0 }, "secondary", -0.2),
+		-- faixa da frente terminando em ponta
+		b("hips", { 0.42, 0.72, 0.08 }, { 0, -0.2, -0.4 }, "secondary", nil, { 8, 0, 0 }),
+		b("hips", { 1.02, 0.9, 0.1 }, { 0, -0.32, 0.38 }, "secondary", -0.18, { -12, 0, 0 }),
+		b("hips", { 1.06, 0.08, 0.12 }, { 0, -0.76, 0.48 }, "metal", nil, { -12, 0, 0 }),
+	},
+	both({
+		wedge(
+			"hips",
+			{ 0.21, 0.42, 0.08 },
+			{ 0.105, -0.76, -0.48 },
+			"secondary",
+			nil,
+			"baixo x-",
+			0,
+			8
+		),
+		b("hips", { 0.06, 0.72, 0.1 }, { 0.2, -0.2, -0.41 }, "metal", nil, { 8, 0, 0 }),
+		-- placas dos lados, em duas camadas
+		b("hips", { 0.3, 0.44, 0.74 }, { 0.5, -0.04, 0 }, "metal", nil, { 0, 0, 12 }),
+		wedge("hips", { 0.12, 0.7, 0.7 }, { 0.68, -0.42, 0 }, "primary", nil, "baixo z+", 12),
+		b("hips", { 0.34, 0.07, 0.78 }, { 0.54, -0.25, 0 }, "secondary", nil, { 0, 0, 12 }),
+	})
+)
+local GUARD_LUVAS = both({
+	b("foreR", { 0.42, 0.5, 0.44 }, { 0, -0.46, 0 }, "metal"),
+	wedge("foreR", { 0.18, 0.46, 0.44 }, { 0.28, -0.3, 0 }, "metal", 0.15, "cima x-"),
+	b("foreR", { 0.46, 0.08, 0.48 }, { 0, -0.22, 0 }, "secondary"),
+	b("foreR", { 0.44, 0.06, 0.46 }, { 0, -0.66, 0 }, "secondary"),
+	b("foreR", { 0.18, 0.18, 0.06 }, { 0, -0.44, -0.24 }, "accent", nil, { 0, 0, 45 }),
+	b("foreR", { 0.34, 0.22, 0.4 }, { 0, -0.82, 0 }, "metal", -0.2),
+	b("foreR", { 0.3, 0.16, 0.1 }, { 0, -1.0, -0.13 }, "leather"),
+	b("foreR", { 0.3, 0.17, 0.1 }, { 0, -1.01, -0.02 }, "leather", -0.15),
+	b("foreR", { 0.3, 0.16, 0.1 }, { 0, -1.0, 0.09 }, "leather"),
+	b("foreR", { 0.14, 0.24, 0.13 }, { -0.16, -0.84, -0.23 }, "leather"),
+})
+local GUARD_BOTAS = both({
+	b("shinR", { 0.48, 0.86, 0.52 }, { 0, -0.86, 0 }, "primary"),
+	b("shinR", { 0.3, 0.86, 0.1 }, { 0, -0.86, -0.28 }, "metal"),
+	b("shinR", { 0.56, 0.16, 0.6 }, { 0, -0.42, 0 }, "metal"),
+	-- joelheira com asa
+	b("shinR", { 0.34, 0.34, 0.12 }, { 0, -0.2, -0.28 }, "metal", nil, { 0, 0, 45 }),
+	b("shinR", { 0.18, 0.18, 0.13 }, { 0, -0.2, -0.31 }, "accent", 0.1, { 0, 0, 45 }),
+	wedge("shinR", { 0.08, 0.56, 0.24 }, { 0.32, -0.28, 0.1 }, "metal", 0.15, "cima z+", -10, 26),
+	b("shinR", { 0.54, 0.08, 0.58 }, { 0, -1.02, 0 }, "secondary"),
+	b("shinR", { 0.54, 0.12, 0.58 }, { 0, -1.28, 0 }, "metal"),
+	b("shinR", { 0.48, 0.3, 0.58 }, { 0, -1.47, 0 }, "primary"),
+	b("shinR", { 0.48, 0.14, 0.4 }, { 0, -1.56, -0.48 }, "metal"),
+	wedge("shinR", { 0.48, 0.24, 0.4 }, { 0, -1.38, -0.48 }, "metal", 0.12, "cima z+"),
+	b("shinR", { 0.52, 0.09, 1 }, { 0, -1.67, -0.18 }, "sole"),
+	b("shinR", { 0.5, 0.1, 0.3 }, { 0, -1.74, 0.16 }, "sole", -0.2),
+})
+local GUARD_CAPA = join(
+	{
+		b("cape", { 1.24, 1.5, 0.1 }, { 0, -0.7, 0.06 }, "secondary"),
+		b("cape", { 0.09, 1.5, 0.12 }, { 0, -0.7, 0.1 }, "secondary", -0.3),
+		b("cape", { 1.46, 0.9, 0.1 }, { 0, -1.8, 0.1 }, "secondary", -0.1),
+		b("cape", { 1.3, 0.12, 0.14 }, { 0, 0.02, 0.05 }, "metal"),
+	},
+	both({
+		-- barra em bicos
+		wedge("cape", { 0.38, 0.62, 0.1 }, { 0.54, -2.54, 0.1 }, "secondary", -0.1, "baixo x+"),
+		wedge("cape", { 0.36, 0.46, 0.1 }, { 0.18, -2.46, 0.1 }, "secondary", -0.16, "baixo x-"),
+		b("cape", { 0.07, 2.2, 0.13 }, { 0.64, -1.14, 0.09 }, "metal", nil, { 0, 0, 3 }),
+		b("cape", { 0.24, 0.24, 0.12 }, { 0.52, 0.02, 0 }, "accent", nil, { 0, 0, 45 }),
+	})
+)
+-- lâminas do arco: saem da curva apontando para fora
+local GUARD_BLADES: { Block } = {
+	wedge("bow", { 0.12, 0.62, 1.25 }, { 0, -0.2, -1.4 }, "metal", 0.2, "baixo z+", 0, 14),
+	wedge("bow", { 0.12, 0.62, 1.25 }, { 0, -0.2, 1.4 }, "metal", 0.2, "baixo z-", 0, -14),
+	b("bow", { 0.36, 0.46, 0.9 }, { 0, 0, 0 }, "secondary", -0.35),
+	b("bow", { 0.4, 0.52, 0.12 }, { 0, 0, -0.46 }, "metal"),
+	b("bow", { 0.4, 0.52, 0.12 }, { 0, 0, 0.46 }, "metal"),
+	b("bow", { 0.42, 0.34, 0.34 }, { 0, -0.24, 0 }, "accent", 0.1, { 45, 0, 0 }),
+}
+
 -- sapatilha da malha: sem botas, ainda há pés
 local FEET = both({
 	b("shinR", { 0.36, 0.2, 0.5 }, { 0, -1.6, 0 }, "suit", -0.25),
@@ -841,15 +992,7 @@ local PIECES: { [string]: Piece } = {
 			pair("head", { 0.14, 1.05, 0.48 }, { 1.14, 1.9, 0.05 }, "metal", nil, { 35, 0, -16 }),
 			pair("head", { 0.14, 0.7, 0.34 }, { 1.14, 1.6, 0.4 }, "primary", nil, { 52, 0, -12 })
 		),
-		slim = join(
-			{
-				b("head", { 1.78, 0.13, 1.74 }, { 0, 1.42, 0.06 }, "metal"),
-				b("head", { 0.22, 0.52, 0.1 }, { 0, 1.66, -0.86 }, "metal"),
-				b("head", { 0.27, 0.27, 0.1 }, { 0, 1.45, -0.92 }, "accent", nil, { 0, 0, 45 }),
-			},
-			pair("head", { 0.12, 0.9, 0.4 }, { 0.96, 1.75, 0.05 }, "metal", nil, { 35, 0, -16 }),
-			pair("head", { 0.12, 0.6, 0.28 }, { 0.96, 1.5, 0.34 }, "primary", nil, { 52, 0, -12 })
-		),
+		slim = GUARD_ELMO,
 	},
 	guardia_peito = {
 		name = "Couraça da Guardiã",
@@ -866,20 +1009,7 @@ local PIECES: { [string]: Piece } = {
 			pair("arm", { 1.35, 0.26, 1.45 }, { 0.3, -0.26, 0 }, "secondary", nil, { 0, 0, -14 }),
 			pair("arm", { 0.3, 0.8, 0.5 }, { 0.75, 0.55, 0 }, "primary", nil, { 0, 0, -24 })
 		),
-		slim = join(
-			{
-				b("torso", { 1.18, 0.78, 0.76 }, { 0, 1.42, 0 }, "primary"),
-				b("torso", { 1.22, 0.14, 0.8 }, { 0, 1.06, 0 }, "metal"),
-				b("torso", { 0.8, 0.56, 0.56 }, { 0, 0.74, 0 }, "secondary"),
-				b("torso", { 0.9, 0.2, 0.66 }, { 0, 0.42, 0 }, "metal"),
-				b("torso", { 0.34, 0.34, 0.1 }, { 0, 1.42, -0.4 }, "accent", nil, { 0, 0, 45 }),
-				b("torso", { 0.8, 0.22, 0.72 }, { 0, 1.86, 0 }, "metal"),
-			},
-			pair("arm", { 0.86, 0.42, 0.98 }, { 0.18, 0.14, 0 }, "metal", nil, { 0, 0, -16 }),
-			pair("arm", { 0.92, 0.17, 1.04 }, { 0.2, -0.14, 0 }, "secondary", nil, { 0, 0, -16 }),
-			pair("arm", { 0.18, 0.56, 0.4 }, { 0.54, 0.44, 0 }, "primary", nil, { 0, 0, -26 }),
-			pair("arm", { 0.42, 0.7, 0.44 }, { 0, -0.4, 0 }, "primary")
-		),
+		slim = GUARD_PEITO,
 	},
 	guardia_calca = {
 		name = "Saiote da Guardiã",
@@ -892,11 +1022,7 @@ local PIECES: { [string]: Piece } = {
 			pair("hips", { 0.24, 1, 1.15 }, { 0.92, -0.32, 0 }, "primary", nil, { 0, 0, 20 }),
 			pair("leg", { 0.64, 0.7, 0.68 }, { 0, -0.4, 0 }, "secondary", -0.4)
 		),
-		slim = join({
-			b("hips", { 1.08, 0.34, 0.7 }, { 0, 0.14, 0 }, "metal"),
-			b("hips", { 0.5, 1.15, 0.1 }, { 0, -0.42, -0.42 }, "secondary", nil, { 8, 0, 0 }),
-			b("hips", { 1.04, 0.85, 0.1 }, { 0, -0.32, 0.38 }, "secondary", -0.15, { -10, 0, 0 }),
-		}, pair("hips", { 0.12, 0.85, 0.74 }, { 0.63, -0.28, 0 }, "primary", nil, { 0, 0, 14 })),
+		slim = GUARD_CALCA,
 	},
 	guardia_luvas = {
 		name = "Manoplas da Guardiã",
@@ -905,11 +1031,7 @@ local PIECES: { [string]: Piece } = {
 			pair("arm", { 0.86, 0.75, 0.9 }, { 0, -0.95, 0 }, "metal"),
 			pair("arm", { 0.66, 0.4, 0.7 }, { 0, -1.4, 0 }, "secondary", -0.4)
 		),
-		slim = join(
-			pair("fore", { 0.54, 0.56, 0.58 }, { 0, -0.4, 0 }, "metal"),
-			pair("fore", { 0.38, 0.36, 0.42 }, { 0, -0.88, 0 }, "leather"),
-			pair("fore", { 0.16, 0.24, 0.16 }, { -0.17, -0.8, -0.24 }, "leather")
-		),
+		slim = GUARD_LUVAS,
 	},
 	guardia_botas = {
 		name = "Grevas da Guardiã",
@@ -920,13 +1042,7 @@ local PIECES: { [string]: Piece } = {
 			pair("leg", { 0.92, 0.34, 1.3 }, { 0, -1.53, -0.16 }, "primary"),
 			pair("leg", { 0.94, 0.1, 1.33 }, { 0, -1.66, -0.16 }, "sole")
 		),
-		slim = join(
-			pair("shin", { 0.56, 1.05, 0.6 }, { 0, -0.88, 0 }, "metal"),
-			pair("shin", { 0.36, 0.36, 0.14 }, { 0, -0.2, -0.3 }, "accent", nil, { 0, 0, 45 }),
-			pair("shin", { 0.6, 0.14, 0.64 }, { 0, -1.28, 0 }, "secondary"),
-			pair("shin", { 0.56, 0.3, 0.94 }, { 0, -1.5, -0.16 }, "primary"),
-			pair("shin", { 0.6, 0.12, 1 }, { 0, -1.69, -0.18 }, "sole")
-		),
+		slim = GUARD_BOTAS,
 	},
 	guardia_capa = {
 		name = "Manto da Guardiã",
@@ -937,11 +1053,7 @@ local PIECES: { [string]: Piece } = {
 			b("cape", { 2.3, 1.2, 0.18 }, { 0, -1.95, 0.16 }, "secondary", -0.15),
 			b("cape", { 2.36, 0.24, 0.24 }, { 0, -2.6, 0.16 }, "metal"),
 		},
-		slim = {
-			b("cape", { 1.2, 1.4, 0.12 }, { 0, -0.65, 0.05 }, "secondary"),
-			b("cape", { 1.5, 1.5, 0.12 }, { 0, -2, 0.08 }, "secondary", -0.12),
-			b("cape", { 1.54, 0.18, 0.16 }, { 0, -2.8, 0.08 }, "metal"),
-		},
+		slim = GUARD_CAPA,
 	},
 	guardia_arma = {
 		name = "Arco da Guardiã",
@@ -968,10 +1080,8 @@ local PIECES: { [string]: Piece } = {
 				"metal"
 			),
 			limbs({ { 1.05, 2.6 }, { 1.1, 3 } }, { 0.3, 0.4, 0 }, "primary"),
-			limbs({ { -0.1, 1.2 }, { -0.62, 2.05 } }, { 0.2, 0.3, 0 }, "primary"),
+			GUARD_BLADES,
 			{
-				b("bow", { 0.34, 0.44, 1 }, { 0, 0, 0 }, "secondary", -0.4),
-				b("bow", { 0.4, 0.5, 0.5 }, { 0, -0.26, 0 }, "accent", nil, { 45, 0, 0 }),
 				b("torso", { 0.56, 1.6, 0.52 }, { 0.34, 1, 0.82 }, "primary", -0.1, { 24, 0, 0 }),
 				b("torso", { 0.64, 0.22, 0.6 }, { 0.34, 1.7, 1.12 }, "metal", nil, { 24, 0, 0 }),
 				b("torso", { 0.22, 0.7, 0.22 }, { 0.2, 2.1, 1.2 }, "accent", nil, { 24, 0, 0 }),
