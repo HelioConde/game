@@ -1,6 +1,6 @@
 # Habilidades da Lia: proposta original
 
-**Situação: proposta, esperando o dono aprovar.** Regra dele: as habilidades não podem lembrar a personagem do jogo concorrente.
+**Situação: tema aprovado; passo 1 em protótipo.** Regra dele: as habilidades não podem lembrar a personagem do jogo concorrente.
 
 ## O que evitar (temas da arqueira do Grand Chase, vistos no estudo e na wiki)
 Chuva de flechas, tiro perfurante, flecha explosiva, de fogo, gelo e veneno, meteoro, armadilhas, tiro na cabeça, modo parado de tiro (cerco), círculo mágico de tiros, invocar arqueiros. Também os nomes "ataque duplo" e "agarrar".

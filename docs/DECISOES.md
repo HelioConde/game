@@ -78,3 +78,5 @@ A camada da frente nunca pode esconder inimigo, tiro, aviso de golpe ou botão. 
 - Aprovou o **movimento do cabelo** (corrente). O responsável (papel 02) continua vendo detalhes e melhorando sempre.
 - **Fotos e vídeos do trabalho na personagem usam a Lia sem armadura**, para ver melhor os detalhes do modelo.
 - Antes de mexer nas habilidades: entender a árvore da Season 3. Estudo e proposta em [ARVORE.md](ARVORE.md).
+- **Tema aprovado: música** (Arqueira do Eco). O dono gostou da ideia. Passo 1 autorizado como protótipo para ver em vídeo: notas e as 3 habilidades grátis. A árvore completa (ups, limite, composições) espera a conclusão final dele.
+- Pedido dele para a árvore: **4 ups em cada item, com limite de pontos** para pensar bem no que melhorar, e **composições diferentes**.
