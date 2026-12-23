@@ -1608,9 +1608,11 @@ local function swingTail(d: Doll, tail: Tail, base: CFrame, mirror: boolean, dt:
 	local from = root
 	for i, name in TAIL do
 		local up = (from - tail.at[i]).Unit
-		local look = -back
-		look = (look - up * look:Dot(up)).Unit
-		local right = look:Cross(up)
+		-- pelo lado, e não pela frente: a mecha pode ficar na direção do rosto, e aí a
+		-- frente some e a peça daria meia-volta
+		local side = (-back):Cross(Vector3.yAxis)
+		local right = (side - up * side:Dot(up)).Unit
+		local look = up:Cross(right)
 		d.joints[d.index[name]].world = undo * CFrame.fromMatrix(from, right, up, -look)
 		from = tail.at[i]
 	end
