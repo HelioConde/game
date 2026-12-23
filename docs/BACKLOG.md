@@ -1,5 +1,7 @@
 # Plano de trabalho
 
+> **Atrasado.** A lista em dia está na seção 5 de [PROMPT-CONTINUAR.md](PROMPT-CONTINUAR.md).
+
 Atualizado em 23/12/2026. Prioridades em [ESTUDIO.md](ESTUDIO.md).
 
 ## Diagnóstico

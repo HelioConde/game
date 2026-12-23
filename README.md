@@ -10,3 +10,6 @@ O jogo foi testado só em simulador; ainda não rodou no Roblox Studio.
 - `tests/`: testes automáticos (Lune)
 - `assets/audio/`: sons e músicas originais
 - `docs/`: decisões, planos, fotos e vídeos
+- `ferramentas/`: instalação, conferência e o simulador de fotos e vídeos
+
+**Para continuar o trabalho:** [docs/PROMPT-CONTINUAR.md](docs/PROMPT-CONTINUAR.md).

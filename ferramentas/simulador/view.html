@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf8><style>body{margin:0;overflow:hidden;background:#9fc4ee}#g{position:absolute;inset:0;font-family:"Fredoka One","Baloo 2",Nunito,"Arial Rounded MT Bold",Verdana,sans-serif;font-weight:800}#g div{position:absolute;box-sizing:border-box}canvas{position:absolute}</style><canvas id=c></canvas><div id=g></div>
+<script type=module>
+import * as T from './node_modules/three/build/three.module.js'
+const W=1280,H=720,r=new T.WebGLRenderer({canvas:document.getElementById('c'),antialias:true,preserveDrawingBuffer:true});r.setSize(W,H);r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap
+const sc=new T.Scene();sc.background=new T.Color('#9fc4ee');const cam=new T.PerspectiveCamera(60,W/H,1,2000)
+sc.add(new T.HemisphereLight(0xffffff,0x9088a8,2.1));const d=new T.DirectionalLight(0xffffff,1.7);d.position.set(14,60,20);d.castShadow=true;Object.assign(d.shadow.camera,{left:-40,right:40,top:40,bottom:-40,far:150});d.shadow.mapSize.set(2048,2048);d.shadow.bias=-.001;sc.add(d)
+const wedge=new T.BufferGeometry();{const a=[[-.5,-.5,-.5],[.5,-.5,-.5],[.5,-.5,.5],[-.5,-.5,.5],[-.5,.5,.5],[.5,.5,.5]],q=[0,1,2,0,2,3, 3,2,5,3,5,4, 0,4,5,0,5,1, 0,3,4, 1,5,2],v=[];for(const i of q)v.push(...a[i]);wedge.setAttribute('position',new T.Float32BufferAttribute(v,3));wedge.computeVertexNormals()}
+const ball=new T.SphereGeometry(.5,20,14),G=p=>p.sh=='Wedge'?wedge:p.sh=='Ball'?ball:box;
+const box=new T.BoxGeometry(1,1,1),grp=new T.Group();sc.add(grp)
+const col=a=>new T.Color().setRGB(a[0],a[1],a[2],T.SRGBColorSpace),css=(a,o=1)=>`rgba(${a.map(x=>Math.round(x*255))},${o})`
+const M=(c,s,g=0)=>{const m=new T.Matrix4().set(c[3],c[4],c[5],c[0],c[6],c[7],c[8],c[1],c[9],c[10],c[11],c[2],0,0,0,1);return m.multiply(new T.Matrix4().makeScale(s[0]+g,s[1]+g,s[2]+g))}
+window.show=f=>{grp.children.forEach(m=>m.material.dispose());grp.clear()
+for(const p of f.parts){let c=col(p.k);if(p.f)c.lerp(col(p.f),p.f[3]);const X=p.t?{transparent:true,opacity:1-p.t}:{};const m=new T.Mesh(G(p),p.n||p.f?new T.MeshBasicMaterial({color:c,...X}):new T.MeshLambertMaterial({color:c,...X}));m.matrixAutoUpdate=false;m.matrix.copy(M(p.c,p.s));m.castShadow=!p.n&&p.s[1]<20;m.receiveShadow=true;m.renderOrder=p.o?2:0;grp.add(m)
+if(p.o&&!p.t){const o=new T.Mesh(G(p),new T.MeshBasicMaterial({color:col(p.o),side:T.BackSide,depthWrite:false}));o.renderOrder=1;o.matrixAutoUpdate=false;o.matrix.copy(M(p.c,p.s,.22));grp.add(o)}}
+cam.fov=f.fov;cam.updateProjectionMatrix();cam.matrixAutoUpdate=false;cam.matrix.copy(M(f.cam,[1,1,1]));cam.matrixWorldNeedsUpdate=true;d.position.set(f.cam[0]+14,60,34);d.target.position.set(f.cam[0],0,0);d.target.updateMatrixWorld();cam.near=Math.max(1,f.cam[2]-150);cam.far=f.cam[2]+300;cam.updateProjectionMatrix();r.render(sc,cam)
+const g=document.getElementById('g');g.innerHTML='';const ui=(n,el,w,h)=>{let e=el,ww=w,hh=h;if(n.p){const p=n.p;ww=p[4]*(n.yy?h:w);hh=p[5]*h;e=document.createElement('div');e.style.cssText=`left:${p[0]*w+p[1]-p[6]*ww}px;top:${p[2]*h+p[3]-p[7]*hh}px;width:${ww}px;height:${hh}px`;if(n.bg)e.style.background=css(n.bg,n.ba);if(n.rot)e.style.transform=`rotate(${n.rot}deg)`;if(n.r)e.style.borderRadius=n.r*Math.min(ww,hh)+'px';el.appendChild(e)
+if(n.text){e.style.cssText+=`;display:flex;align-items:center;white-space:pre;text-align:center;line-height:1;justify-content:${{Left:'flex-start',Right:'flex-end',Center:'center'}[n.al]};color:${css(n.color,n.ta)};paint-order:stroke;-webkit-text-stroke:4px rgba(28,24,40,${n.ta})`;const s=document.createElement('span');s.textContent=n.text;e.appendChild(s);let z=hh/n.text.split('\n').length;s.style.fontSize=z+'px';const k=Math.min(1,ww/s.offsetWidth);s.style.fontSize=z*k*.95+'px'}}
+for(const k of Array.isArray(n.kids)?n.kids:[])ui(k,e,ww,hh)};ui(f.gui,g,W,H)}
+window.ready=1</script>

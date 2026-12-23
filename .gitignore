@@ -7,3 +7,7 @@ docs/referencias/
 versoes/*.zip
 __pycache__/
 *.pyc
+.ferramentas/
+node_modules/
+ferramentas/simulador/*.json
+ferramentas/simulador/quadros/
