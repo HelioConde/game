@@ -689,22 +689,6 @@ function Hud.hint(new: Hint?)
 	end
 end
 
--- Quebra no espaço mais perto do meio: no celular a letra sai com o dobro do tamanho.
-local function twoLines(text: string): string
-	if #text < 20 then
-		return text
-	end
-	local cut, middle = nil :: number?, #text / 2
-	for i = 1, #text do
-		if string.sub(text, i, i) == " " then
-			if not cut or math.abs(i - middle) < math.abs(cut - middle) then
-				cut = i
-			end
-		end
-	end
-	return if cut then `{string.sub(text, 1, cut - 1)}\n{string.sub(text, cut + 1)}` else text
-end
-
 function drawHint()
 	if hintBox then
 		hintBox.frame:Destroy()
@@ -719,20 +703,20 @@ function drawHint()
 	end
 	local color = if new.good then LIME else WHITE
 	if touch then
-		-- na terra, entre o direcional e os botões; sem espaço ali, embaixo do caminho
+		-- na terra, entre o direcional e os botões; sem espaço ali, embaixo da vida do chefe
 		local left = all.w * 0.143 + U * 0.18
 		local w = all.w * 0.985 - U * 0.9 - left
 		local h, y = 0.15 * all.h, all.h * 0.785
 		if w < U * 0.42 then
 			w = all.w * 0.42
-			left, y, h = (all.w - w) / 2, all.h * 0.2, all.h * 0.12
+			left, y, h = (all.w - w) / 2, all.h * 0.29, all.h * 0.12
 		end
 		local box = Ui.box(all, left, y, w, h, NIGHT)
 		box.frame.BackgroundTransparency = 0.25
 		Ui.round(box.frame, 0.12)
 		-- com teclas (controle ligado no celular), o nome delas vem no texto
 		local text = if #new.caps > 0 then `{table.concat(new.caps, " ")}: {new.text}` else new.text
-		Ui.write(box, w * 0.05, h * 0.12, w * 0.9, h * 0.76, twoLines(text), color)
+		Ui.write(box, w * 0.05, h * 0.12, w * 0.9, h * 0.76, text, color)
 		hintBox = box
 		return
 	end

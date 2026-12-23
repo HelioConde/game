@@ -8,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Audio = require("./Audio")
+local Banner = require("./Banner")
 local Camp = require("./Camp")
 local CampBar = require("./CampBar")
 local CameraRig = require("./CameraRig")
@@ -56,6 +57,9 @@ type Mode = "entry" | "camp" | "play" | "over"
 local mode: Mode = "entry"
 local modeT = 0
 local panelShown = false
+local holding = false -- faixa "pronto" na tela: a luta ainda não começou
+local bannerShown, bannerDone = false, false -- faixa "Missão completa"
+local dealt = 0 -- dano somado da partida
 local mission = 1
 local save = Progress.new()
 local d: Dungeon.Dungeon
@@ -117,6 +121,7 @@ local function begin()
 	h.mana = math.min(Config.BAR * Config.BARS, h.mana + Loot.stats(bag).mana)
 	banked, gained = 0, 0
 	drops = {}
+	dealt = 0
 	rank = Rank.new()
 	run = Missions.newRun(mission)
 	startBar = levelBar()
@@ -184,6 +189,7 @@ local function setMode(new: Mode)
 	mode = new
 	modeT = 0
 	panelShown = false
+	bannerShown, bannerDone = false, false
 	Controls.clear()
 end
 
@@ -226,6 +232,7 @@ local chorus = 0 -- quantas vozes já soaram: cada uma num tom
 local function handle(e: Dungeon.Event)
 	local at = Vector3.new(e.x, e.y, 0)
 	if e.kind == "hit" then
+		dealt += e.amount
 		local big = e.tag == "big"
 		local doll = mobs[e.id]
 		if doll then
@@ -323,7 +330,6 @@ local function handle(e: Dungeon.Event)
 		finish()
 		Audio.music(nil)
 		Fx.sound("win")
-		Hud.callout("MASMORRA COMPLETA!")
 	elseif e.kind == "lost" then
 		bank()
 		finish()
@@ -347,11 +353,17 @@ local function play()
 	World.show("masmorra")
 	Audio.music("fase")
 	CameraRig.focus()
+	CameraRig.portrait(false)
 	begin()
 	setMode("play")
 	Hud.setVisible(true)
 	SaveClient.runStart(mission)
-	Hud.callout(Stage.rooms[1].name)
+	holding = true
+	Banner.ready(mission, function()
+		holding = false
+		Controls.clear()
+		Hud.callout(Stage.rooms[1].name)
+	end)
 	if not guided then
 		guided = true
 		local done: { [string]: boolean } = {}
@@ -364,12 +376,31 @@ end
 
 local afterWardrobe: () -> () = function() end
 
+-- Coleção e Títulos, na tela Personagem.
+local function refreshAlbum()
+	local collection = SaveClient.collection()
+	if not collection then
+		return
+	end
+	Wardrobe.album({ collection = collection, titles = SaveClient.titles() }, {
+		collect = function(set)
+			unanswered += 1
+			SaveClient.collect(set)
+		end,
+		title = function(id)
+			unanswered += 1
+			SaveClient.setTitle(id)
+		end,
+	})
+end
+
 -- `back`: para onde voltar ao fechar.
 local function openWardrobe(back: () -> ())
 	Gate.close()
 	Result.close()
 	CampBar.close()
 	afterWardrobe = back
+	refreshAlbum()
 	Wardrobe.open(bag, "lia", save)
 	local at, high, lift = Wardrobe.framing()
 	CameraRig.portrait(true, at, high, lift)
@@ -444,6 +475,7 @@ local function openCamp()
 	World.show("acampamento")
 	Audio.music("acampamento")
 	CameraRig.focus()
+	CameraRig.portrait(false)
 	CameraRig.reset(campX)
 	setMode("camp")
 	showCampBar()
@@ -463,17 +495,21 @@ local function openEntry()
 end
 
 function openGate()
-	local rows: { Ui.Mission } = {}
-	if profile then
-		for _, c in SaveClient.missions(mission) do
-			table.insert(rows, row(c, false))
+	local function rowsFor(difficulty: number): { Ui.Mission }
+		local rows: { Ui.Mission } = {}
+		if profile then
+			for _, c in SaveClient.missions(difficulty) do
+				table.insert(rows, row(c, false))
+			end
 		end
+		return rows
 	end
 	Gate.open({
 		unlocked = if profile then profile.mission else 1,
 		selected = mission,
 		records = (if profile then profile.records else {}) :: any,
-		missions = rows,
+		missions = rowsFor(mission),
+		missionsFor = rowsFor,
 		character = "lia",
 	}, {
 		play = function(difficulty)
@@ -499,7 +535,7 @@ local function closeMenu()
 end
 
 function openMenu()
-	if Menu.isOpen() or mode == "over" or Gate.isOpen() then
+	if Menu.isOpen() or mode == "over" or holding or Gate.isOpen() then
 		return
 	end
 	Menu.open({ settings = settings }, {
@@ -564,6 +600,14 @@ function result()
 		and profile ~= nil
 		and profile.record.time
 		and not profile.record.first
+	local titles: { string } = {}
+	if confirmed() and profile then
+		for _, id in profile.newTitles do
+			table.insert(titles, Titles.name(id) or id)
+		end
+	end
+	local at, high, lift = Result.framing()
+	CameraRig.portrait(true, at, high, lift)
 	Result.open({
 		won = d.won,
 		letter = Rank.letter(rank),
@@ -571,11 +615,16 @@ function result()
 		best = bestBefore,
 		record = d.won and record,
 		combo = d.hero.maxCombo,
+		damage = dealt,
+		hurts = d.hero.hurts,
+		drops = drops :: any,
+		titles = titles,
+		character = "lia",
 		xp = if confirmed() then gained else d.xp,
 		from = startBar,
 		to = levelBar(),
 		missions = challengeRows(),
-		main = if d.won then `DIFICULDADE {nextMission()}` else "DE NOVO!",
+		main = if d.won then `Dificuldade {nextMission()}` else "De novo!",
 		bossLeft = bossLeft,
 		reached = if d.won then nil else Stage.rooms[d.area].name,
 		note = note,
@@ -902,11 +951,23 @@ local function frame(dt: number)
 		return
 	end
 	modeT += dt
+	if holding then
+		Controls.clear()
+		draw(dt)
+		return
+	end
 	simulate(dt)
 	if mode == "play" then
 		Guide.update(d, lastInput, dt)
 	elseif mode == "over" then
-		if not panelShown and modeT > 1.3 and (confirmed() or modeT > CONFIRM_LIMIT) then
+		if d.won and not bannerShown and modeT > 0.8 then
+			bannerShown = true
+			Banner.complete(function()
+				bannerDone = true
+			end)
+		end
+		local ready = bannerDone or not d.won and modeT > 1.3
+		if not panelShown and ready and (confirmed() or modeT > CONFIRM_LIMIT) then
 			panelShown = true
 			modeT = 1.3
 			showEnd()
@@ -930,6 +991,9 @@ function Game.start()
 	SaveClient.start(function(new)
 		profile = new
 		unanswered = math.max(0, unanswered - 1)
+		if Wardrobe.isOpen() then
+			refreshAlbum()
+		end
 	end)
 	roots = Fx.block(Vector3.new(Stage.WIDTH - 2, 0.6, 1), RED)
 	roots.Transparency = 1
@@ -937,6 +1001,9 @@ function Game.start()
 	begin()
 	dress()
 	muzzleLift = Outfits.body(Outfits.new("lia")).muzzle - ARROW_Y
+	Gate.prepare()
+	Result.prepare()
+	Banner.prepare()
 	Hud.onMenu(openMenu)
 	Hud.setVisible(false)
 	World.show("entrada")

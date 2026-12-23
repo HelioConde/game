@@ -106,7 +106,7 @@ function Album.collection(
 	local footer = math.max(36 * k, tap)
 	local headH = math.max(34 * k, tap)
 	if tap > 0 then -- celular: dois conjuntos por página
-		size = math.max(44, math.min(size, (parent.h - top - footer) / 2 - headH - 18 * k))
+		size = math.max(40, math.min(size, (parent.h - top - footer) // 2 - headH - 18 * k))
 	end
 	local row = headH + size + 18 * k
 	local fit = math.max(1, (parent.h - top) // row)
