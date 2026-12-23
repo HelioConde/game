@@ -89,3 +89,12 @@ A camada da frente nunca pode esconder inimigo, tiro, aviso de golpe ou botão. 
 - **Caminhos exclusivos:** seguir um fecha o outro (exemplo dele: a Ley do Grand Chase, invocadora ou lutadora).
 - **Habilidade que se transforma** conforme o caminho (exemplo dele: em cima vira fogo, embaixo vira gelo). No nosso tema: som agudo ou grave.
 - **Agente dedicado a árvores divertidas:** primeiro pesquisa, depois recebe a nossa, pesquisa de novo e melhora.
+
+## Árvore de habilidades: versão 6 aprovada
+O dono respondeu "Aprovado" à proposta de `docs/ARVORE-V6.md`, com as 7 decisões da seção 11:
+- 8 itens por pessoa, 4 ups cada, 12 pontos; transformação no up 2; caminho no nível 4.
+- Vai e Volta e Coro viram a habilidade do caminho escolhido.
+- Vida, mana e velocidade ficam fora da árvore.
+- **Vai e Volta traz as notas, não os monstros** (para não lembrar Grand Chase).
+- A luta para uma vez, na primeira partida, para a primeira escolha.
+`docs/ARVORE.md` (versões 1 a 5) fica só como histórico.

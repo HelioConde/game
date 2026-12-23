@@ -1,6 +1,6 @@
 # Árvore da Lia, versão 6: menos itens, mais diferença
 
-**Situação: proposta para o dono decidir. Nada foi para o código.** Compara com a versão 5 ([ARVORE.md](ARVORE.md)) e usa a pesquisa ([PESQUISA-ARVORES.md](PESQUISA-ARVORES.md)).
+**Situação: aprovada pelo dono. Construção pela ordem da seção 10.** Compara com a versão 5 ([ARVORE.md](ARVORE.md)) e usa a pesquisa ([PESQUISA-ARVORES.md](PESQUISA-ARVORES.md)).
 
 **Em uma frase:** a pessoa vê 8 itens em vez de 17, cada up muda algo na luta, e a primeira escolha chega perto de 1 minuto da primeira partida.
 
