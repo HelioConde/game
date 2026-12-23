@@ -18,8 +18,8 @@ Atualizado em 23/12/2026. Prioridades em [ESTUDIO.md](ESTUDIO.md).
 | P2 | Primeira avaliação de diversão com nota e propostas | 07 | a fazer |
 | P2 | Auditoria independente da rodada | 20 | no fim |
 | P3 | Modo Campeão e agarrar | 04, 13, 14 | na metade |
-| P2 | Lia mais detalhada que o teste (docs/fotos/lia-detalhada.png), rosto e cabelo primeiro | 02, 08 | a fazer |
-| P3 | Monstros e chefe no mesmo nível | 02, 08 | parado no começo |
+| P2 | Lia, Guardiã, cabelo, monstros e chefe mais detalhados | 02, 08 | **feito** (fotos lia-nova, guardia-nova, cabelo-novo, monstros-novos) |
+| P3 | Outros penteados e poses do chefe (entrada, fúria, derrota) | 02, 08 | em andamento |
 
 ## Rodada 2
 | Pri | Tarefa | Papel |

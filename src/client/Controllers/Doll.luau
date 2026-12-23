@@ -226,7 +226,7 @@ local function buildSlime(k: Kit)
 		eye(k, "hips", v3(0.6 * s, 1.12, -1.28), 1, dark)
 		k.wedge(
 			"hips",
-			v3(0.95, 0.34, 0.16),
+			v3(0.8, 0.28, 0.12),
 			v3(0.62 * s, 1.62, -1.32),
 			dark,
 			if s > 0 then "baixo x-" else "baixo x+",
