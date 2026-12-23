@@ -17,6 +17,8 @@
 -- Roupa nova: criar as peças em PIECES e juntar em SETS. Penteado novo: HAIRS.
 -- Personagem novo: criar a ficha em CHARACTERS. Atributos ficam em Loot.luau.
 
+local Wedge = require("./Wedge")
+
 export type Vec = { number } -- { x, y, z } em studs (ou graus, em `turn`)
 
 export type Block = {
@@ -115,6 +117,11 @@ local SLIM_SKELETON: { Bone } = {
 	{ name = "torso", parent = "hips" },
 	{ name = "head", parent = "torso" },
 	{ name = "hair", parent = "head" },
+	-- rabo de cavalo: corrente que balança sozinha (Doll.luau)
+	{ name = "tail1", parent = "hair" },
+	{ name = "tail2", parent = "tail1" },
+	{ name = "tail3", parent = "tail2" },
+	{ name = "tail4", parent = "tail3" },
 	{ name = "cape", parent = "torso" },
 	{ name = "armL", parent = "torso" },
 	{ name = "foreL", parent = "armL" },
@@ -158,6 +165,10 @@ local function slimBody(
 			torso = { 0, 0, 0 },
 			head = y(2.05),
 			hair = { 0, 1.2 * head, 0.82 * head },
+			tail1 = { 0, 0.04 * head, 0.14 * head },
+			tail2 = { 0, -0.6 * head, 0 },
+			tail3 = { 0, -0.62 * head, 0 },
+			tail4 = { 0, -0.58 * head, 0 },
 			cape = { 0, 1.72 * long, 0.36 },
 			armL = { -shoulder, 1.62 * long, 0 },
 			foreL = y(-0.85),
@@ -367,19 +378,6 @@ local HAIRS: { [string]: { Block } } = {
 
 -- ------------------------------------------------ corte fino: cunhas e mechas
 
--- Direções da cunha. O nome diz para onde a ponta vai e de que lado fica a borda
--- reta: x = para os lados, z = para a frente e para trás.
-local WEDGES: { [string]: { Vec } } = {
-	["cima x+"] = { { 0, 0, -1 }, { 0, 1, 0 }, { 1, 0, 0 } },
-	["cima x-"] = { { 0, 0, 1 }, { 0, 1, 0 }, { -1, 0, 0 } },
-	["baixo x+"] = { { 0, 0, 1 }, { 0, -1, 0 }, { 1, 0, 0 } },
-	["baixo x-"] = { { 0, 0, -1 }, { 0, -1, 0 }, { -1, 0, 0 } },
-	["cima z+"] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
-	["cima z-"] = { { -1, 0, 0 }, { 0, 1, 0 }, { 0, 0, -1 } },
-	["baixo z+"] = { { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 } },
-	["baixo z-"] = { { 1, 0, 0 }, { 0, -1, 0 }, { 0, 0, -1 } },
-}
-
 -- Cunha com medidas na ordem de sempre (largura, altura, profundidade). `lean`
 -- inclina para a frente ou para trás e `tilt` para os lados, em graus.
 local function wedge(
@@ -392,29 +390,13 @@ local function wedge(
 	tilt: number?,
 	lean: number?
 ): Block
-	local base = WEDGES[way]
-	local sideways = string.sub(way, -2, -2) == "x"
-	local a, l = math.rad(tilt or 0), math.rad(lean or 0)
-	local function spin(v: Vec): Vec
-		local y = v[2] * math.cos(l) - v[3] * math.sin(l)
-		local z = v[2] * math.sin(l) + v[3] * math.cos(l)
-		return { v[1] * math.cos(a) - y * math.sin(a), v[1] * math.sin(a) + y * math.cos(a), z }
-	end
-	local x, y, z = spin(base[1]), spin(base[2]), spin(base[3])
-	-- matriz de volta para ângulos na ordem X, Y, Z
-	local turn: Vec
-	if math.abs(z[1]) > 0.9999 then
-		turn = { math.atan2(y[3], y[2]), math.asin(math.clamp(z[1], -1, 1)), 0 }
-	else
-		turn = { math.atan2(-z[2], z[3]), math.asin(z[1]), math.atan2(-y[1], x[1]) }
-	end
 	return {
 		joint = joint,
-		size = if sideways then { size[3], size[2], size[1] } else size,
+		size = Wedge.size(size, way),
 		at = at,
 		paint = paint,
 		shade = shade,
-		turn = { math.deg(turn[1]), math.deg(turn[2]), math.deg(turn[3]) },
+		turn = Wedge.turn(way, tilt, lean),
 		shape = "wedge",
 	}
 end
@@ -513,54 +495,50 @@ local SLIM_FACE = join(
 	})
 )
 
+-- Rabo de cavalo. Primeiro as formas grandes: cúpula lisa puxada para trás, franja
+-- em quatro mechas largas, uma mecha de cada lado do rosto e a corrente do rabo.
 local FINE_HAIR = join(
 	{
-		-- cúpula: bloco com bordas chanfradas
 		b("head", { 1.7, 0.66, 1.62 }, { 0, 1.38, 0.08 }, "hair"),
 		b("head", { 1.12, 0.26, 1.1 }, { 0, 1.83, 0.08 }, "hair"),
 		wedge("head", { 1.12, 0.26, 0.26 }, { 0, 1.83, -0.6 }, "hair", 0.1, "cima z+"),
 		wedge("head", { 1.12, 0.26, 0.26 }, { 0, 1.83, 0.76 }, "hair", -0.12, "cima z-"),
-		b("head", { 1.5, 1.05, 0.36 }, { 0, 0.84, 0.72 }, "hair", -0.3),
+		-- nuca subindo até o laço
+		b("head", { 1.6, 0.72, 0.44 }, { 0, 0.94, 0.68 }, "hair", -0.06),
+		wedge("head", { 1.4, 0.5, 0.44 }, { 0, 0.34, 0.64 }, "hair", -0.18, "baixo z-"),
 		-- brilho
 		b("head", { 0.5, 0.075, 0.06 }, { -0.36, 1.6, -0.74 }, "hair", 0.4),
 		b("head", { 0.3, 0.075, 0.06 }, { 0.12, 1.6, -0.74 }, "hair", 0.5),
-		b("head", { 0.12, 0.075, 0.06 }, { 0.4, 1.6, -0.74 }, "hair", 0.4),
+		-- fio rebelde
+		wedge("head", { 0.16, 0.46, 0.12 }, { 0.08, 2.12, 0 }, "hair", 0.12, "cima x+", -32),
 	},
 	both({
 		wedge("head", { 0.29, 0.26, 1.1 }, { 0.705, 1.83, 0.08 }, "hair", -0.05, "cima x-"),
+		-- lateral puxada para trás, em diagonal, por cima da orelha
+		b("head", { 0.16, 0.5, 1.2 }, { 0.8, 1.24, 0.24 }, "hair", -0.04),
+		wedge("head", { 0.16, 0.6, 1.2 }, { 0.79, 0.7, 0.24 }, "hair", -0.1, "baixo z+"),
+		b("head", { 0.06, 0.06, 1.05 }, { 0.875, 1.16, 0.26 }, "hair", 0.22, { 10, 0, 0 }),
+		b("head", { 0.06, 0.06, 0.9 }, { 0.87, 0.96, 0.32 }, "hair", -0.3, { 18, 0, 0 }),
 	}),
-	-- fio rebelde
+	lock("head", { 0.56, 0.82, 0.16 }, { -0.52, 1.52, -0.78 }, "x-", -0.08, -7),
+	lock("head", { 0.5, 0.7, 0.18 }, { -0.06, 1.52, -0.8 }, "x+", 0.08, -4),
+	lock("head", { 0.5, 0.56, 0.16 }, { 0.36, 1.52, -0.78 }, "x+", -0.02, 8),
+	lock("head", { 0.36, 0.84, 0.15 }, { 0.68, 1.52, -0.74 }, "x+", 0.06, 6),
+	both(lock("head", { 0.25, 1.6, 0.3 }, { 0.78, 1.42, -0.56 }, "x+", 0.03, 2, 0, 0.6)),
+	-- a corrente: cada parte cobre a emenda da seguinte
 	{
-		wedge("head", { 0.16, 0.5, 0.12 }, { 0.1, 2.14, 0 }, "hair", 0.12, "cima x+", -32),
-		wedge("head", { 0.12, 0.32, 0.1 }, { -0.08, 2.06, 0.06 }, "hair", 0, "cima x-", 30),
+		b("tail1", { 0.56, 0.74, 0.56 }, { 0, -0.28, 0 }, "hair", 0.03),
+		b("tail1", { 0.16, 0.7, 0.08 }, { -0.1, -0.3, 0.29 }, "hair", 0.26),
+		b("tail2", { 0.7, 0.78, 0.62 }, { 0, -0.31, 0 }, "hair"),
+		b("tail2", { 0.18, 0.78, 0.08 }, { -0.14, -0.31, 0.32 }, "hair", 0.22),
+		b("tail3", { 0.6, 0.74, 0.54 }, { 0, -0.29, 0 }, "hair", -0.05),
+		b("tail3", { 0.16, 0.7, 0.08 }, { -0.12, -0.29, 0.28 }, "hair", 0.18),
 	},
-	-- franja: pontas alternadas, a do meio desce entre os olhos
-	lock("head", { 0.34, 0.78, 0.14 }, { -0.68, 1.5, -0.74 }, "x-", -0.16, -5),
-	lock("head", { 0.42, 0.58, 0.16 }, { -0.42, 1.5, -0.78 }, "x-", 0.1, -9),
-	lock("head", { 0.4, 0.8, 0.18 }, { -0.1, 1.5, -0.8 }, "x+", -0.02, -3),
-	lock("head", { 0.36, 0.54, 0.16 }, { 0.2, 1.5, -0.78 }, "x-", 0.14, 9),
-	lock("head", { 0.4, 0.62, 0.18 }, { 0.46, 1.5, -0.79 }, "x+", -0.1, 9),
-	lock("head", { 0.32, 0.8, 0.14 }, { 0.7, 1.5, -0.74 }, "x+", 0.08, 5),
-	-- lados do rosto e atrás da orelha
-	both(lock("head", { 0.24, 1.75, 0.3 }, { 0.8, 1.46, -0.56 }, "x+", 0.12, 1, 0, 0.62)),
-	both(lock("head", { 0.2, 1, 0.34 }, { 0.84, 1.46, -0.24 }, "z+", -0.2, 2, 0, 0.6)),
-	both(lock("head", { 0.22, 1.5, 0.4 }, { 0.83, 1.46, 0.1 }, "z+", 0.04, 4, 0, 0.5)),
-	both(lock("head", { 0.2, 1.2, 0.34 }, { 0.84, 1.46, 0.42 }, "z-", -0.14, 5, 0, 0.5)),
-	both(lock("head", { 0.2, 1.8, 0.4 }, { 0.8, 1.46, 0.68 }, "z-", -0.04, 6, 4, 0.5)),
-	-- nuca
-	both(lock("head", { 0.4, 1.55, 0.2 }, { 0.5, 1.2, 0.92 }, "x+", -0.18, 8, 4, 0.5)),
-	lock("head", { 0.5, 1.4, 0.2 }, { 0, 1.2, 0.96 }, "x-", -0.26, 0, 4, 0.5),
-	-- rabo de cavalo: sai para trás e cai em mechas de tamanhos diferentes
-	{
-		b("hair", { 0.56, 0.95, 0.5 }, { 0, 0.02, 0.5 }, "hair", 0.02, { -58, 0, 0 }),
-		b("hair", { 0.6, 0.8, 0.46 }, { 0, -0.42, 0.88 }, "hair", -0.04, { -14, 0, 0 }),
-		b("hair", { 0.2, 0.9, 0.1 }, { -0.14, 0.24, 0.62 }, "hair", 0.3, { -58, 0, 0 }),
-	},
-	lock("hair", { 0.44, 2.1, 0.4 }, { 0, -0.7, 0.92 }, "z+", 0.06, 0, 6, 0.6),
-	lock("hair", { 0.34, 1.75, 0.38 }, { 0.26, -0.6, 0.88 }, "z-", -0.16, 8, -4, 0.6),
-	lock("hair", { 0.34, 1.9, 0.38 }, { -0.26, -0.6, 0.88 }, "z-", -0.06, -9, -8, 0.6),
-	lock("hair", { 0.2, 1.5, 0.12 }, { -0.1, -0.5, 1.14 }, "x-", 0.26, -6, -2, 0.65),
-	lock("hair", { 0.2, 1.2, 0.3 }, { 0.42, -0.2, 0.8 }, "z-", 0.1, 16, -18, 0.6)
+	both({
+		b("tail2", { 0.08, 0.7, 0.5 }, { 0.36, -0.36, -0.02 }, "hair", -0.16),
+		wedge("tail3", { 0.12, 0.8, 0.44 }, { 0.32, -0.42, -0.02 }, "hair", -0.18, "baixo z-"),
+		wedge("tail4", { 0.27, 0.86, 0.44 }, { 0.135, -0.4, 0 }, "hair", -0.08, "baixo x-"),
+	})
 )
 
 -- Roupa de aprendiz no corte fino
@@ -1239,7 +1217,14 @@ function Outfits.cord(outfit: Outfit): Cord?
 end
 
 -- Quanto uma roupa estica, em cada eixo, para cobrir esta parte do corpo.
-local FOLLOWS: { [string]: string } = { cape = "torso", hair = "head" }
+local FOLLOWS: { [string]: string } = {
+	cape = "torso",
+	hair = "head",
+	tail1 = "head",
+	tail2 = "head",
+	tail3 = "head",
+	tail4 = "head",
+}
 function Outfits.fit(body: string, joint: string): Vec
 	local shape = BODIES[body]
 	local part = FOLLOWS[joint] or joint

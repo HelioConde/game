@@ -14,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Wedge = require(ReplicatedStorage.Shared.Wedge)
 local Outfits = require(ReplicatedStorage.Shared.Outfits)
 
 export type View = {
@@ -62,6 +63,8 @@ type Bow = {
 	shownLevel: number,
 }
 
+-- Rabo de cavalo: pontos no mundo, da raiz à ponta
+type Tail = { at: { Vector3 }, vel: { Vector3 }, root: Vector3, ready: boolean }
 export type Doll = {
 	kind: string,
 	root: Folder,
@@ -98,6 +101,7 @@ export type Doll = {
 	slim: boolean,
 	hip: number, -- altura do quadril: tombos giram em volta dele
 	shin: number, -- do joelho à sola
+	tail: Tail?,
 	step: number, -- fase da passada: anda junto com o chão, inclusive de ré
 	plant: boolean, -- pés no chão: a altura do quadril sai da dobra das pernas
 	planted: number, -- 0 solta .. 1 apoiada
@@ -167,98 +171,209 @@ type Kit = {
 		color: Color3,
 		turn: Vector3?
 	) -> Part,
+	-- cunha: `way` e `tilt` como em Wedge.luau
+	wedge: (
+		joint: string,
+		size: Vector3,
+		offset: Vector3,
+		color: Color3,
+		way: string,
+		tilt: number?
+	) -> (),
 }
 
 -- O corpo jogável vem todo de Outfits.luau, inclusive as juntas: ver Doll.dress.
 local function buildHero(_: Kit) end
 
+-- Olho dos monstros: branco, íris e brilho. `x` positivo é o lado direito.
+local function eye(k: Kit, joint: string, at: Vector3, size: number, iris: Color3)
+	local s = math.sign(at.X)
+	k.block(joint, v3(0.62, 0.78, 0.1) * size, at, WHITE)
+	k.block(joint, v3(0.4, 0.62, 0.1) * size, at + v3(-0.07 * s, -0.04, -0.05) * size, iris)
+	k.block(joint, v3(0.16, 0.2, 0.1) * size, at + v3(0.05, 0.16, -0.1) * size, WHITE)
+end
+
 local function buildSlime(k: Kit)
-	local blue, light, dark = rgb(70, 190, 245), rgb(150, 226, 255), rgb(26, 34, 70)
+	local blue, light, dark = rgb(64, 178, 240), rgb(150, 226, 255), rgb(26, 34, 70)
+	local deep, leaf, leafLight = rgb(40, 132, 208), rgb(96, 176, 58), rgb(168, 226, 84)
 	k.joint("hips", nil, 0, 0, 0)
-	k.block("hips", v3(3.2, 1.5, 2.8), v3(0, 0.78, 0), blue)
-	k.block("hips", v3(2.6, 2.3, 2.3), v3(0, 1.17, 0), blue)
-	k.block("hips", v3(1.6, 0.3, 1.4), v3(0, 2.4, 0), light)
-	k.block("hips", v3(0.5, 0.3, 0.1), v3(-0.8, 1.95, -1.16), WHITE)
+	-- gota: base larga, corpo e topo chanfrados
+	k.block("hips", v3(3, 0.5, 2.7), v3(0, 0.26, 0), deep)
+	k.block("hips", v3(2.9, 1.15, 2.5), v3(0, 1, 0), blue)
+	k.block("hips", v3(1.7, 0.8, 1.5), v3(0, 1.96, 0), blue)
+	k.wedge("hips", v3(1.7, 0.8, 0.5), v3(0, 1.96, -1), light, "cima z+")
+	k.wedge("hips", v3(1.7, 0.8, 0.5), v3(0, 1.96, 1), deep, "cima z-")
+	k.block("hips", v3(1.1, 0.16, 1), v3(0, 2.42, 0), light)
+	-- brilho e bolhas
+	k.block("hips", v3(0.7, 0.2, 0.08), v3(-0.72, 1.52, -1.28), WHITE)
+	k.block("hips", v3(0.2, 0.2, 0.08), v3(-1.22, 1.3, -1.28), WHITE)
+	k.block("hips", v3(0.24, 0.24, 0.08), v3(1.16, 0.62, -1.28), light, v3(0, 0, 45))
 	for _, s in { 1, -1 } do
-		k.block("hips", v3(0.42, 0.72, 0.12), v3(0.62 * s, 1.2, -1.42), dark)
-		k.block("hips", v3(0.7, 0.18, 0.14), v3(0.62 * s, 1.72, -1.2), dark, v3(0, 0, 18 * s))
+		k.wedge(
+			"hips",
+			v3(0.6, 0.8, 1.5),
+			v3(1.15 * s, 1.96, 0),
+			blue,
+			if s > 0 then "cima x-" else "cima x+"
+		)
+		k.wedge(
+			"hips",
+			v3(0.4, 0.5, 2.3),
+			v3(1.7 * s, 0.26, 0),
+			deep,
+			if s > 0 then "cima x-" else "cima x+"
+		)
+		eye(k, "hips", v3(0.6 * s, 1.12, -1.28), 1, dark)
+		k.wedge(
+			"hips",
+			v3(0.95, 0.34, 0.16),
+			v3(0.62 * s, 1.62, -1.32),
+			dark,
+			if s > 0 then "baixo x-" else "baixo x+",
+			14 * s
+		)
 	end
-	k.block("hips", v3(0.7, 0.22, 0.12), v3(0, 0.55, -1.42), dark)
-	k.joint("leaf", "hips", 0, 2.5, 0)
-	k.block("leaf", v3(0.18, 0.6, 0.18), v3(0, 0.3, 0), rgb(70, 130, 50))
-	k.block("leaf", v3(0.9, 0.18, 0.5), v3(0.4, 0.65, 0), rgb(150, 215, 70), v3(0, 0, 25))
-	k.block("leaf", v3(0.9, 0.18, 0.5), v3(-0.4, 0.65, 0), rgb(150, 215, 70), v3(0, 0, -25))
+	-- boca torta com um dentinho
+	k.block("hips", v3(0.8, 0.26, 0.08), v3(0, 0.56, -1.28), dark)
+	k.wedge("hips", v3(0.2, 0.2, 0.08), v3(0.22, 0.6, -1.33), WHITE, "baixo x-")
+	k.joint("leaf", "hips", 0, 2.45, 0)
+	k.block("leaf", v3(0.16, 0.5, 0.16), v3(0, 0.22, 0), leaf)
+	k.wedge("leaf", v3(0.42, 1.15, 0.36), v3(0.42, 0.66, 0), leafLight, "cima x+", -52)
+	k.wedge("leaf", v3(0.42, 1.15, 0.36), v3(-0.42, 0.66, 0), leaf, "cima x-", 52)
 end
 
 local function buildMushroom(k: Kit)
-	local cream, cap, capDark = rgb(250, 232, 200), rgb(150, 84, 205), rgb(108, 54, 160)
+	local cream, shade = rgb(250, 232, 200), rgb(222, 196, 164)
+	local cap, capDark, capLight = rgb(150, 84, 205), rgb(98, 46, 150), rgb(184, 122, 232)
 	local spot, dark = rgb(255, 240, 160), rgb(44, 28, 56)
 	k.joint("hips", nil, 0, 0.8, 0)
 	k.joint("torso", "hips", 0, 0, 0)
-	k.block("torso", v3(1.9, 1.9, 1.6), v3(0, 0.9, 0), cream)
-	k.block("torso", v3(0.6, 0.18, 0.12), v3(0, 0.45, -0.8), dark)
+	k.block("torso", v3(1.9, 1.5, 1.6), v3(0, 0.95, 0), cream)
+	k.block("torso", v3(1.6, 0.4, 1.4), v3(0, 0.1, 0), shade)
+	k.block("torso", v3(0.66, 0.16, 0.1), v3(0, 0.44, -0.82), dark)
+	k.wedge("torso", v3(0.18, 0.2, 0.08), v3(-0.2, 0.42, -0.87), WHITE, "cima x+")
+	k.wedge("torso", v3(0.18, 0.2, 0.08), v3(0.2, 0.42, -0.87), WHITE, "cima x-")
 	for _, s in { 1, -1 } do
+		local inner = if s > 0 then "baixo x-" else "baixo x+"
 		local leg = if s > 0 then "legR" else "legL"
 		k.joint(leg, "hips", 0.5 * s, 0, 0)
-		k.block(leg, v3(0.75, 0.8, 1), v3(0, -0.4, -0.1), capDark)
-		k.block("torso", v3(0.34, 0.6, 0.12), v3(0.45 * s, 0.98, -0.8), dark)
-		k.block("torso", v3(0.6, 0.18, 0.16), v3(0.48 * s, 1.4, -0.82), dark, v3(0, 0, 20 * s))
+		k.block(leg, v3(0.7, 0.62, 0.8), v3(0, -0.32, 0), capDark)
+		k.block(leg, v3(0.76, 0.26, 0.6), v3(0, -0.67, -0.02), dark)
+		k.wedge(leg, v3(0.76, 0.36, 0.44), v3(0, -0.62, -0.52), capDark, "cima z+")
+		eye(k, "torso", v3(0.46 * s, 0.98, -0.82), 0.82, dark)
+		k.wedge("torso", v3(0.8, 0.3, 0.16), v3(0.48 * s, 1.36, -0.88), dark, inner, 15 * s)
+		k.block("torso", v3(0.24, 0.1, 0.06), v3(0.74 * s, 0.56, -0.82), rgb(240, 160, 150))
 		local arm = if s > 0 then "armR" else "armL"
 		k.joint(arm, "torso", 1.1 * s, 1.2, 0)
-		k.block(arm, v3(0.55, 1, 0.55), v3(0, -0.4, 0), cream)
-		k.block(arm, v3(0.85, 0.7, 0.85), v3(0, -1.05, 0), cream)
+		k.block(arm, v3(0.5, 0.9, 0.5), v3(0, -0.36, 0), shade)
+		k.block(arm, v3(0.86, 0.7, 0.86), v3(0, -1.05, 0), cream)
+		k.block(arm, v3(0.92, 0.16, 0.92), v3(0, -0.72, 0), cap)
+		k.block(arm, v3(0.26, 0.4, 0.3), v3(-0.36 * s, -0.96, -0.36), cream)
 	end
+	-- chapéu em cúpula, com aba caída nas pontas
 	k.joint("cap", "torso", 0, 1.8, 0)
-	k.block("cap", v3(4, 0.7, 3.6), v3(0, 0.25, 0), cap)
-	k.block("cap", v3(3.3, 0.8, 2.9), v3(0, 0.85, 0), cap)
-	k.block("cap", v3(2, 0.5, 1.8), v3(0, 1.45, 0), cap)
-	k.block("cap", v3(3.4, 0.2, 3), v3(0, -0.12, 0), capDark)
-	k.block("cap", v3(0.9, 0.6, 0.2), v3(-0.9, 0.8, -1.42), spot)
-	k.block("cap", v3(0.6, 0.45, 0.2), v3(0.9, 0.35, -1.76), spot)
-	k.block("cap", v3(0.8, 0.2, 0.7), v3(0.2, 1.68, 0), spot)
+	k.block("cap", v3(3.3, 0.22, 2.9), v3(0, -0.12, 0), capDark)
+	k.block("cap", v3(3.3, 0.7, 3.4), v3(0, 0.26, 0), cap)
+	k.block("cap", v3(2.3, 0.8, 2.1), v3(0, 0.98, 0), cap)
+	k.wedge("cap", v3(2.3, 0.8, 0.62), v3(0, 0.98, -1.34), capLight, "cima z+")
+	k.wedge("cap", v3(2.3, 0.8, 0.62), v3(0, 0.98, 1.34), capDark, "cima z-")
+	k.block("cap", v3(1.4, 0.36, 1.3), v3(0, 1.52, 0), capLight)
+	k.wedge("cap", v3(1.4, 0.36, 0.4), v3(0, 1.52, -0.84), capLight, "cima z+")
 	for _, s in { 1, -1 } do
-		k.block("cap", v3(0.2, 0.6, 0.9), v3(1.62 * s, 0.85, 0.2), spot)
+		local slope = if s > 0 then "cima x-" else "cima x+"
+		k.wedge("cap", v3(0.62, 0.7, 3.2), v3(1.95 * s, 0.26, 0), cap, slope)
+		k.wedge(
+			"cap",
+			v3(0.42, 0.34, 2.8),
+			v3(1.86 * s, -0.24, 0),
+			capDark,
+			if s > 0 then "baixo x-" else "baixo x+"
+		)
+		k.wedge("cap", v3(0.6, 0.8, 2.1), v3(1.44 * s, 0.98, 0), cap, slope)
+		k.wedge("cap", v3(0.4, 0.36, 1.3), v3(0.9 * s, 1.52, 0), cap, slope)
 	end
+	k.block("cap", v3(0.7, 0.7, 0.1), v3(-0.86, 0.3, -1.71), spot, v3(0, 0, 45))
+	k.block("cap", v3(0.42, 0.42, 0.1), v3(0.1, 0.16, -1.71), spot, v3(0, 0, 45))
+	k.block("cap", v3(0.6, 0.6, 0.1), v3(1, 0.36, -1.71), spot, v3(0, 0, 45))
+	k.block("cap", v3(0.7, 0.14, 0.6), v3(0.2, 1.72, 0), spot)
+	k.block("cap", v3(0.5, 0.5, 0.1), v3(0.4, 0.98, -1.36), spot, v3(-38, 0, 45))
 end
 
 local function buildRaccoon(k: Kit)
-	local fur, light, dark = rgb(150, 146, 160), rgb(232, 226, 222), rgb(52, 46, 62)
-	local wood, scarf = rgb(150, 92, 50), rgb(90, 190, 90)
+	local fur, furDark, light = rgb(150, 146, 160), rgb(116, 110, 128), rgb(236, 230, 226)
+	local dark, wood = rgb(50, 44, 60), rgb(150, 92, 50)
+	local scarf, scarfDark, gold = rgb(90, 190, 90), rgb(58, 146, 70), rgb(255, 200, 70)
 	k.joint("hips", nil, 0, 1.1, 0)
+	-- rabo listrado que afina
 	k.joint("tail", "hips", 0, 0.3, 0.55)
-	k.block("tail", v3(0.7, 0.7, 0.9), v3(0, 0, 0.4), fur)
-	k.block("tail", v3(0.9, 0.9, 0.55), v3(0, 0, 1.05), dark)
+	k.block("tail", v3(0.66, 0.66, 0.9), v3(0, 0, 0.4), fur)
+	k.block("tail", v3(0.96, 0.96, 0.5), v3(0, 0, 1.05), dark)
 	k.joint("tip", "tail", 0, 0, 1.3)
-	k.block("tip", v3(1, 1, 0.6), v3(0, 0, 0.25), fur)
-	k.block("tip", v3(0.95, 0.95, 0.5), v3(0, 0, 0.8), dark)
-	k.block("tip", v3(0.7, 0.7, 0.5), v3(0, 0, 1.25), fur)
+	k.block("tip", v3(1.12, 1.12, 0.56), v3(0, 0, 0.25), fur)
+	k.block("tip", v3(1.04, 1.04, 0.46), v3(0, 0, 0.76), dark)
+	k.block("tip", v3(0.8, 0.8, 0.36), v3(0, 0, 1.16), fur)
+	k.wedge("tip", v3(0.6, 0.4, 0.6), v3(0, 0.12, 1.6), dark, "cima z-")
 
 	k.joint("torso", "hips", 0, 0, 0)
 	k.block("torso", v3(1.4, 1.5, 1.1), v3(0, 0.75, 0), fur)
-	k.block("torso", v3(0.9, 1.05, 0.1), v3(0, 0.65, -0.56), light)
-	k.block("torso", v3(1.5, 0.35, 1.25), v3(0, 1.42, 0), scarf)
+	k.block("torso", v3(0.86, 0.8, 0.08), v3(0, 0.72, -0.57), light)
+	k.wedge("torso", v3(0.43, 0.4, 0.08), v3(0.215, 0.14, -0.57), light, "baixo x-")
+	k.wedge("torso", v3(0.43, 0.4, 0.08), v3(-0.215, 0.14, -0.57), light, "baixo x+")
+	-- cinto com bolsa de pedras e cachecol
+	k.block("torso", v3(1.5, 0.22, 1.2), v3(0, 0.22, 0), wood)
+	k.block("torso", v3(0.3, 0.3, 0.1), v3(0, 0.22, -0.62), gold)
+	k.block("torso", v3(0.44, 0.5, 0.36), v3(-0.62, 0.06, -0.5), wood)
+	k.block("torso", v3(1.56, 0.34, 1.3), v3(0, 1.42, 0), scarf)
+	k.wedge("torso", v3(0.44, 0.9, 0.12), v3(0.42, 0.98, -0.68), scarfDark, "baixo x-", 8)
 
 	k.joint("head", "torso", 0, 1.55, 0)
-	k.block("head", v3(2.1, 1.45, 1.6), v3(0, 0.72, 0), fur)
-	k.block("head", v3(2.16, 0.55, 0.9), v3(0, 0.78, -0.4), dark)
-	k.block("head", v3(1.5, 0.22, 0.12), v3(0, 1.18, -0.82), light)
-	k.block("head", v3(0.8, 0.5, 0.5), v3(0, 0.35, -0.98), light)
-	k.block("head", v3(0.32, 0.24, 0.2), v3(0, 0.55, -1.25), dark)
+	k.block("head", v3(1.9, 1.35, 1.5), v3(0, 0.72, 0), fur)
+	k.block("head", v3(1.5, 0.24, 1.2), v3(0, 1.48, 0), fur)
+	k.block("head", v3(0.24, 0.7, 0.1), v3(0, 1.2, -0.77), furDark)
+	-- máscara que termina em ponta, sobrancelhas claras e focinho
+	k.block("head", v3(1.8, 0.56, 0.1), v3(0, 0.8, -0.78), dark)
+	k.block("head", v3(0.76, 0.42, 0.4), v3(0, 0.34, -0.9), light)
+	k.wedge("head", v3(0.6, 0.2, 0.4), v3(0, 0.64, -0.9), light, "cima z+")
+	k.block("head", v3(0.3, 0.22, 0.16), v3(0, 0.54, -1.14), dark)
+	k.block("head", v3(0.34, 0.07, 0.06), v3(0.06, 0.26, -1.12), dark)
+	k.wedge("head", v3(0.12, 0.16, 0.06), v3(0.16, 0.18, -1.12), WHITE, "baixo x-")
 	for _, s in { 1, -1 } do
+		local toIn = if s > 0 then "baixo x-" else "baixo x+"
+		local toUp = if s > 0 then "cima x-" else "cima x+"
 		local leg = if s > 0 then "legR" else "legL"
 		k.joint(leg, "hips", 0.42 * s, 0, 0)
-		k.block(leg, v3(0.62, 0.8, 0.66), v3(0, -0.4, 0), fur)
-		k.block(leg, v3(0.66, 0.34, 0.95), v3(0, -0.93, -0.12), dark)
-		k.block("head", v3(0.34, 0.36, 0.1), v3(0.52 * s, 0.8, -0.87), WHITE)
-		k.block("head", v3(0.16, 0.26, 0.1), v3(0.48 * s, 0.8, -0.92), dark)
-		k.block("head", v3(0.6, 0.6, 0.4), v3(0.72 * s, 1.6, 0), fur, v3(0, 0, 45))
+		k.block(leg, v3(0.62, 0.8, 0.66), v3(0, -0.4, 0), furDark)
+		k.block(leg, v3(0.66, 0.3, 0.6), v3(0, -0.95, 0), dark)
+		k.wedge(leg, v3(0.66, 0.34, 0.42), v3(0, -0.93, -0.5), dark, "cima z+")
+		eye(k, "head", v3(0.46 * s, 0.82, -0.84), 0.62, rgb(196, 120, 30))
+		k.wedge("head", v3(0.72, 0.24, 0.1), v3(0.5 * s, 1.12, -0.86), light, toIn, 12 * s)
+		k.wedge("head", v3(0.4, 0.56, 0.1), v3(1.08 * s, 0.8, -0.7), dark, toUp, -10 * s)
+		-- bochecha felpuda e orelha pontuda
+		k.wedge("head", v3(0.42, 0.66, 1), v3(1.12 * s, 0.34, 0.05), light, toUp, -14 * s)
+		k.wedge(
+			"head",
+			v3(0.7, 0.85, 0.36),
+			v3(0.68 * s, 1.92, 0),
+			furDark,
+			if s > 0 then "cima x+" else "cima x-",
+			-8 * s
+		)
+		k.wedge(
+			"head",
+			v3(0.4, 0.5, 0.1),
+			v3(0.72 * s, 1.84, -0.19),
+			rgb(240, 170, 170),
+			if s > 0 then "cima x+" else "cima x-",
+			-8 * s
+		)
 		local arm = if s > 0 then "armR" else "armL"
 		k.joint(arm, "torso", 0.85 * s, 1.15, 0)
-		k.block(arm, v3(0.5, 1, 0.52), v3(0, -0.35, 0), fur)
-		k.block(arm, v3(0.6, 0.5, 0.62), v3(0, -1.05, 0), dark)
+		k.block(arm, v3(0.5, 0.95, 0.52), v3(0, -0.35, 0), fur)
+		k.block(arm, v3(0.62, 0.16, 0.64), v3(0, -0.78, 0), wood)
+		k.block(arm, v3(0.56, 0.46, 0.58), v3(0, -1.06, 0), dark)
 	end
 	-- pedra na mão direita, estilingue na esquerda
-	k.block("armR", v3(0.5, 0.5, 0.5), v3(0, -1.45, 0), rgb(255, 120, 90))
+	k.block("armR", v3(0.5, 0.5, 0.5), v3(0, -1.45, 0), rgb(255, 120, 90), v3(20, 30, 10))
 	k.joint("sling", "armL", 0, -1.15, 0)
 	k.block("sling", v3(0.28, 1.1, 0.28), v3(0, 0, 0), wood)
 	k.block("sling", v3(0.28, 0.28, 1.1), v3(0, 0.6, 0), wood)
@@ -269,52 +384,114 @@ local function buildRaccoon(k: Kit)
 end
 
 local function buildBoss(k: Kit)
-	local bark, barkDark, barkLight = rgb(134, 90, 58), rgb(84, 54, 40), rgb(168, 118, 78)
-	local leaf, leafDark = rgb(214, 180, 58), rgb(168, 134, 40)
-	local dark, amber = rgb(34, 20, 26), rgb(255, 214, 80)
+	local bark, barkDark, barkLight = rgb(134, 90, 58), rgb(84, 54, 40), rgb(172, 122, 82)
+	local leaf, leafDark, leafLight = rgb(214, 180, 58), rgb(164, 126, 40), rgb(248, 220, 104)
+	local dark, amber, moss = rgb(34, 20, 26), rgb(255, 214, 80), rgb(120, 158, 70)
 
 	k.joint("hips", nil, 0, 2.2, 0)
 	k.joint("torso", "hips", 0, 0, 0)
-	k.block("torso", v3(4.8, 2.4, 3.6), v3(0, 0.8, 0), bark)
-	k.block("torso", v3(4.2, 3.4, 3.2), v3(0, 3.4, 0), bark)
-	k.block("torso", v3(0.5, 3.4, 0.3), v3(-1.8, 2.2, -1.72), barkDark)
-	k.block("torso", v3(0.5, 2, 0.3), v3(1.9, 1.2, -1.72), barkDark)
-	k.block("torso", v3(0.7, 1.2, 0.8), v3(0, 3, -1.85), barkLight) -- nariz
-	k.block("torso", v3(2.5, 0.8, 0.3), v3(0, 1.9, -1.75), dark) -- boca
-	k.block("torso", v3(2.8, 0.7, 0.6), v3(0, 1.2, -1.85), leafDark) -- barba
-	k.block("torso", v3(1.6, 0.8, 0.5), v3(0, 0.6, -1.85), leaf)
+	k.block("torso", v3(4.4, 2.2, 3.4), v3(0, 0.8, 0), bark)
+	k.block("torso", v3(4, 3.4, 3.1), v3(0, 3.4, 0), bark)
+	-- casca em lascas
+	k.block("torso", v3(0.44, 3.6, 0.3), v3(-1.7, 2.2, -1.62), barkDark, v3(0, 0, 3))
+	k.block("torso", v3(0.4, 2.2, 0.3), v3(1.75, 1.2, -1.66), barkDark, v3(0, 0, -4))
+	k.wedge("torso", v3(0.6, 1.8, 0.3), v3(-1.25, 1.1, -1.72), barkLight, "cima x+", 4)
+	k.wedge("torso", v3(0.5, 1.4, 0.3), v3(1.3, 0.7, -1.72), barkLight, "cima x-", -4)
+	k.block("torso", v3(1.1, 0.36, 0.5), v3(1.6, 5, -1.2), moss)
+	k.block("torso", v3(0.8, 0.3, 0.4), v3(-1.8, -0.1, -1.6), moss)
+	-- nariz de galho, boca com dentes e barba de folhas
+	k.block("torso", v3(0.7, 0.8, 0.5), v3(0, 3.3, -1.72), barkLight)
+	k.wedge("torso", v3(0.7, 0.8, 0.9), v3(0, 2.75, -2.05), barkLight, "cima z+")
+	k.block("torso", v3(2.6, 0.95, 0.3), v3(0, 1.85, -1.66), dark)
+	for i = -2, 2 do
+		local x = i * 0.5
+		k.wedge("torso", v3(0.32, 0.4, 0.16), v3(x, 2.14, -1.84), barkLight, "baixo x-")
+		k.wedge("torso", v3(0.32, 0.34, 0.16), v3(x + 0.2, 1.52, -1.84), barkLight, "cima x+")
+		local long = 1.5 - math.abs(i) * 0.3
+		local color = if i % 2 == 0 then leafDark else leaf
+		k.wedge(
+			"torso",
+			v3(0.7, long, 0.5),
+			v3(i * 0.55, 1.3 - long / 2, -1.9),
+			color,
+			if i < 0 then "baixo x+" else "baixo x-"
+		)
+	end
 
+	-- copa: massa principal e folhas pontudas saindo em leque
 	k.joint("top", "torso", 0, 4.9, 0)
-	k.block("top", v3(6.6, 1.8, 4.6), v3(0, 0.9, 0.2), leaf)
-	k.block("top", v3(5, 1.6, 3.8), v3(0.3, 2.3, 0.2), leaf)
-	k.block("top", v3(2.8, 1.1, 2.4), v3(-0.3, 3.4, 0.2), leaf)
-	k.block("top", v3(2.6, 1.4, 1.2), v3(-2, 0.7, -2), leafDark)
-	k.block("top", v3(1.8, 1.1, 1.2), v3(1.9, 1.9, -1.7), leafDark)
+	k.block("top", v3(5.6, 1.6, 4.2), v3(0, 0.8, 0.2), leaf)
+	k.block("top", v3(4.2, 1.5, 3.4), v3(0.2, 2.2, 0.2), leaf)
+	k.block("top", v3(2.4, 1, 2.2), v3(-0.2, 3.3, 0.2), leafLight)
+	k.wedge("top", v3(4.2, 1.5, 0.8), v3(0.2, 2.2, -1.85), leafLight, "cima z+")
+	k.wedge("top", v3(1.2, 1.7, 1.8), v3(-0.7, 4.4, 0.1), leaf, "cima x+", 16)
+	k.wedge("top", v3(1.1, 1.4, 1.6), v3(0.5, 4.2, 0.2), leafLight, "cima x-", -20)
+	for i = -2, 2 do
+		local color = if i % 2 == 0 then leafDark else leafLight
+		k.wedge(
+			"top",
+			v3(1.3, 1.3, 0.7),
+			v3(i * 1.15, 0.1, -2.05),
+			color,
+			if i < 0 then "baixo x+" else "baixo x-",
+			6 * i
+		)
+	end
 
 	for _, s in { 1, -1 } do
-		k.block("torso", v3(1.3, 1.05, 0.2), v3(1 * s, 3.7, -1.62), dark)
-		local eye = k.block("torso", v3(0.7, 0.6, 0.2), v3(0.9 * s, 3.65, -1.74), amber)
-		eye.Material = Enum.Material.Neon
-		k.block("torso", v3(1.8, 0.5, 0.6), v3(1 * s, 4.4, -1.75), barkDark, v3(0, 0, 18 * s))
-		k.block("torso", v3(0.4, 0.55, 0.2), v3(0.6 * s, 2.15, -1.95), barkLight) -- presas
+		local toIn = if s > 0 then "baixo x-" else "baixo x+"
+		local toOut = if s > 0 then "cima x-" else "cima x+"
+		k.wedge("top", v3(1.7, 1.6, 3.6), v3(3.5 * s, 0.8, 0.2), leafDark, toOut)
+		k.wedge("top", v3(1.3, 1.5, 2.8), v3((2.75 + 0.1 * s) * s, 2.2, 0.2), leaf, toOut)
+		-- chifres de galho
+		k.block("top", v3(0.5, 2.2, 0.5), v3(2.5 * s, 3.3, -0.2), barkDark, v3(0, 0, -30 * s))
+		k.wedge("top", v3(0.45, 1.6, 0.45), v3(3.45 * s, 4.7, -0.2), barkDark, toOut, -24 * s)
+		k.wedge("top", v3(0.4, 1.2, 0.4), v3(3.5 * s, 3.5, -0.2), barkDark, toOut, -74 * s)
+
+		k.block("torso", v3(1.4, 1.1, 0.2), v3(1.02 * s, 3.8, -1.58), dark)
+		local glow = k.block("torso", v3(0.72, 0.62, 0.2), v3(0.94 * s, 3.72, -1.7), amber)
+		glow.Material = Enum.Material.Neon
+		k.block("torso", v3(0.2, 0.5, 0.1), v3(0.9 * s, 3.72, -1.84), dark)
+		k.wedge("torso", v3(2.1, 0.8, 0.7), v3(1.1 * s, 4.45, -1.8), barkDark, toIn, 14 * s)
 
 		local leg = if s > 0 then "legR" else "legL"
 		k.joint(leg, "hips", 1.35 * s, 0, 0)
 		k.block(leg, v3(1.7, 1.7, 1.9), v3(0, -0.8, 0), barkDark)
-		k.block(leg, v3(2.3, 0.75, 3), v3(0, -1.82, -0.3), bark)
+		k.block(leg, v3(2.1, 0.7, 1.9), v3(0, -1.84, 0.1), bark)
+		-- dedos de raiz
+		for i = -1, 1 do
+			k.wedge(
+				leg,
+				v3(0.7, 0.8, 1.3),
+				v3(0.72 * i, -1.8, -1.45),
+				if i == 0 then barkLight else bark,
+				"cima z+"
+			)
+		end
 
 		local arm = if s > 0 then "armR" else "armL"
 		local fore = if s > 0 then "foreR" else "foreL"
 		k.joint(arm, "torso", 2.7 * s, 4.1, 0)
-		k.block(arm, v3(2.2, 1.3, 2.4), v3(0, 0.2, 0), leafDark)
+		k.block(arm, v3(2, 1.1, 2.2), v3(0, 0.1, 0), leafDark)
+		k.wedge(
+			arm,
+			v3(1.2, 1.5, 2),
+			v3(0.9 * s, 0.7, 0),
+			leaf,
+			if s > 0 then "cima x+" else "cima x-",
+			-24 * s
+		)
 		k.block(arm, v3(1.2, 3.4, 1.2), v3(0, -1.5, 0), bark)
+		k.block(arm, v3(0.3, 2.4, 0.2), v3(0.2 * s, -1.6, -0.62), barkDark)
 		k.joint(fore, arm, 0, -3, 0)
-		k.block(fore, v3(1.6, 3, 1.6), v3(0, -1.4, 0), bark)
-		k.block(fore, v3(1.9, 0.6, 1.9), v3(0, -1.8, 0), leaf)
-		k.block(fore, v3(2.2, 1.5, 2.2), v3(0, -3.3, 0), barkLight)
+		k.block(fore, v3(1.6, 2.6, 1.6), v3(0, -1.3, 0), bark)
+		k.block(fore, v3(1.9, 0.5, 1.9), v3(0, -1.9, 0), leaf)
+		k.wedge(fore, v3(0.8, 1.6, 0.5), v3(1.05 * s, -0.7, 0), barkDark, toOut, -14 * s)
+		k.block(fore, v3(2.2, 1.4, 2.1), v3(0, -3.2, 0), barkLight)
+		k.block(fore, v3(1.8, 0.3, 0.3), v3(0, -3, -1.06), barkDark)
 		for i = -1, 1 do
-			local at = v3(0.65 * i, -4.4, -0.2)
-			k.block(fore, v3(0.5, 1.2, 0.5), at, barkDark, v3(0, 0, 12 * i))
+			local way = if i < 0 then "baixo x+" else "baixo x-"
+			k.wedge(fore, v3(0.62, 1.5, 0.6), v3(0.72 * i, -4.5, -0.2), barkDark, way, 10 * i)
 		end
 	end
 end
@@ -385,6 +562,27 @@ function Doll.new(kind: string): Doll
 	local parts: { BasePart } = {}
 	local frames: { CFrame } = {}
 
+	local function add(
+		joint: string,
+		size: Vector3,
+		at: Vector3,
+		color: Color3,
+		turn: Vector3?
+	): Part
+		local part = newPart(model, color, size)
+		local offset, flipped = place(at, turn or ZERO)
+		table.insert(blocks, {
+			part = part,
+			joint = index[joint],
+			size = size,
+			offset = offset,
+			flipped = flipped,
+		})
+		table.insert(parts, part)
+		table.insert(frames, CFrame.identity)
+		return part
+	end
+
 	def.build({
 		joint = function(name, parent, x, y, z)
 			table.insert(joints, {
@@ -398,19 +596,13 @@ function Doll.new(kind: string): Doll
 			})
 			index[name] = #joints
 		end,
-		block = function(joint, size, at, color, turn)
-			local part = newPart(model, color, size)
-			local offset, flipped = place(at, turn or ZERO)
-			table.insert(blocks, {
-				part = part,
-				joint = index[joint],
-				size = size,
-				offset = offset,
-				flipped = flipped,
-			})
-			table.insert(parts, part)
-			table.insert(frames, CFrame.identity)
-			return part
+		block = add,
+		wedge = function(joint, size, at, color, way, tilt)
+			local real = Wedge.size({ size.X, size.Y, size.Z }, way)
+			local turn = Wedge.turn(way, tilt)
+			local part =
+				add(joint, v3(real[1], real[2], real[3]), at, color, v3(turn[1], turn[2], turn[3]))
+			part.Shape = Enum.PartType.Wedge
 		end,
 	})
 
@@ -476,6 +668,7 @@ function Doll.new(kind: string): Doll
 		slim = false,
 		hip = 0,
 		shin = 0,
+		tail = nil,
 		step = 0,
 		plant = false,
 		planted = 1,
@@ -514,6 +707,9 @@ function Doll.dress(d: Doll, outfit: Outfits.Outfit)
 	d.joints, d.index = joints, index
 	d.slim, d.tall, d.hip = body.slim, body.tall, body.joints.hips[2]
 	d.shin = if body.slim then body.joints.hips[2] + body.joints.shinR[2] else 0
+	if index.tail1 and not d.tail then
+		d.tail = { at = {}, vel = {}, root = ZERO, ready = false }
+	end
 
 	local list = Outfits.blocks(outfit)
 	for i, item in list do
@@ -1346,6 +1542,80 @@ local function drawTint(d: Doll, v: View)
 	end
 end
 
+-- Cada parte do rabo persegue o descanso dela, pendurada na anterior: a raiz segue
+-- a cabeça e a ponta chega por último. `back` é quanto cada parte cai para trás.
+local TAIL = { "tail1", "tail2", "tail3", "tail4" }
+local TAIL_BACK = { 1.9, 1.05, 0.5, 0.2 }
+local TAIL_PULL = { 260, 170, 120, 90 } -- força da volta ao descanso
+local TAIL_DRAG, TAIL_AIR = 15, 2.2 -- freio em relação à cabeça e ao ar parado
+local TAIL_BEND = math.rad(62) -- quanto pode se afastar do descanso
+local TAIL_STEP, TAIL_JUMP = 1 / 120, 6
+
+local function swingTail(d: Doll, tail: Tail, base: CFrame, mirror: boolean, dt: number)
+	local first = d.joints[d.index.tail1]
+	local head = base * d.joints[d.index.hair].world
+	local root = (head * (if mirror then first.flipped else first.pivot)).Position
+	local back = v3(-head.LookVector.X, 0, -head.LookVector.Z).Unit
+	local rest: { Vector3 }, long: { number } = {}, {}
+	for i, name in TAIL do
+		rest[i] = (back * TAIL_BACK[i] - Vector3.yAxis).Unit
+		local nextJoint = d.index[TAIL[i + 1]] or d.index[name]
+		long[i] = d.joints[nextJoint].pivot.Position.Magnitude
+	end
+
+	local moved = root - tail.root
+	if not tail.ready or moved.Magnitude > TAIL_JUMP then
+		tail.ready = true
+		moved = ZERO
+		local from = root
+		for i in TAIL do
+			from += rest[i] * long[i]
+			tail.at[i], tail.vel[i] = from, ZERO
+		end
+	end
+	local before = tail.root
+	if moved == ZERO then
+		before = root
+	end
+	tail.root = root
+
+	local steps = math.ceil(math.min(dt, 0.1) / TAIL_STEP)
+	local h = if steps > 0 then math.min(dt, 0.1) / steps else 0
+	local speed = if dt > 0 then moved / dt else ZERO
+	for n = 1, steps do
+		local from = before:Lerp(root, n / steps)
+		for i in TAIL do
+			local p, vel = tail.at[i], tail.vel[i]
+			local goal = from + rest[i] * long[i]
+			vel += ((goal - p) * TAIL_PULL[i] - (vel - speed) * TAIL_DRAG - vel * TAIL_AIR) * h
+			p += vel * h
+			-- comprimento fixo e curva limitada
+			local dir = p - from
+			dir = if dir.Magnitude > 0.001 then dir.Unit else rest[i]
+			local angle = math.acos(math.clamp(dir:Dot(rest[i]), -1, 1))
+			if angle > TAIL_BEND then
+				local side = (dir - rest[i] * dir:Dot(rest[i])).Unit
+				dir = rest[i] * math.cos(TAIL_BEND) + side * math.sin(TAIL_BEND)
+				vel -= side * math.max(0, vel:Dot(side))
+			end
+			p = from + dir * long[i]
+			tail.at[i], tail.vel[i] = p, vel
+			from = p
+		end
+	end
+
+	local undo = base:Inverse()
+	local from = root
+	for i, name in TAIL do
+		local up = (from - tail.at[i]).Unit
+		local look = -back
+		look = (look - up * look:Dot(up)).Unit
+		local right = look:Cross(up)
+		d.joints[d.index[name]].world = undo * CFrame.fromMatrix(from, right, up, -look)
+		from = tail.at[i]
+	end
+end
+
 function Doll.update(d: Doll, v: View, dt: number)
 	d.clock += dt
 	d.flash = math.max(0, d.flash - dt)
@@ -1398,6 +1668,9 @@ function Doll.update(d: Doll, v: View, dt: number)
 	if hero then
 		-- capa acompanha o cabelo, sem entrar nas pernas
 		set(d, "cape", math.clamp(d.joints[d.index.hair].goal.X * 0.7, -90, -8))
+		if d.tail then
+			d.joints[d.index.hair].goal = ZERO -- no corpo novo quem balança é a corrente
+		end
 	end
 
 	local k = 1 - math.exp(-d.rate * dt)
@@ -1457,6 +1730,10 @@ function Doll.update(d: Doll, v: View, dt: number)
 			end
 			base += v3(0, (v.y + d.hop - low) * d.planted, 0)
 		end
+	end
+
+	if d.tail and d.index.tail1 then
+		swingTail(d, d.tail, base, mirror, dt)
 	end
 
 	local scale = d.stretch * size

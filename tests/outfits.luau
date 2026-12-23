@@ -126,13 +126,12 @@ local styles = 0
 for id, hair in Outfits.HAIRS do
 	styles += 1
 	assert(Outfits.SLIM_HAIRS[id], `penteado {id} falta no corpo novo`)
-	for _, list in { hair, Outfits.SLIM_HAIRS[id] } do
-		check(list, { hair = true }, `cabelo {id}`)
+	for i, list in { hair, Outfits.SLIM_HAIRS[id] } do
+		check(list, { hair = true }, `cabelo {id}`, if i == 2 then slimJoints else joints)
 		for _, block in list do
-			assert(
-				block.joint == "head" or block.joint == "hair",
-				`cabelo {id}: tem que prender na cabeça`
-			)
+			local held = block.joint == "head" or block.joint == "hair"
+			held = held or string.match(block.joint, "^tail%d$") ~= nil
+			assert(held, `cabelo {id}: tem que prender na cabeça`)
 		end
 	end
 end

@@ -224,3 +224,21 @@ Não achei jogo com estes nomes exatos. Olhei busca geral e, para os três prime
 5. **Segundo mapa, com chefe e conjunto próprios** (grande). Só depois de o primeiro segurar as pessoas, porque é o mais caro.
 
 **Fica para depois:** masmorra heroica, mascotes, cartas e outra classe. **Não fazer:** sorteio pago, prêmio que se perde por faltar um dia e equipamento antigo que perde valor.
+
+
+## Rodada 3 (23/12/2026): cabelo
+Pedida pelo dono depois de achar o cabelo estranho no vídeo.
+
+**Confirmado nas fontes**
+- Cabelo estilizado tem três tamanhos de forma: grande (silhueta), médio (mechas principais) e pequeno (detalhe). As grandes vêm primeiro e são conferidas de todos os ângulos ([CG Cookie](https://cgcookie.com/posts/how-to-model-hair-in-blender), [80.lv](https://80.lv/articles/guide-sculpting-stylized-hair-in-zbrush/)).
+- Mechas iguais e soltas ficam duras; camadas sobrepostas com largura e direção diferentes ficam vivas ([Blender Studio](https://studio.blender.org/training/speed-sculpting/5cb8879fd6963c01ab9b0fe2)).
+- Rabo de cavalo se move como **corrente**: a raiz segue a cabeça e cada parte seguinte atrasa um pouco ([Flax Engine](https://docs.flaxengine.com/manual/animation/anim-graph/physics.html), [AzureLib](https://moddedmc.wiki/hu/project/azurelib/latest/docs/misc/animating/secondary_motion)).
+- Separar em partes: cabelo da cabeça, rabo de cavalo e mechas do rosto ([Spine](https://vi.esotericsoftware.com/forum/d/7287-hair-secondary-motion-best-way)).
+- No Roblox, a física comum não serve para cabelo; usa-se cálculo próprio por junta ([DevForum](https://devforum.roblox.com/t/is-it-possible-to-make-hair-physics/1181934)).
+
+**O que estava errado no nosso (observado quadro a quadro)**
+1. O rabo de cavalo era uma peça dura e girava inteiro a cada flecha, abrindo como leque para cima.
+2. Havia mechas soltas na nuca **e** rabo de cavalo ao mesmo tempo: penteado que não existe e silhueta confusa.
+3. Mechas demais do mesmo tamanho, sem uma forma grande mandando.
+
+**Decisão:** cabeça lisa puxada para trás, franja, uma mecha de cada lado do rosto e um rabo de cavalo em corrente de 4 partes com peso, atraso e limite de curva.
