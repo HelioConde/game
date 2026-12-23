@@ -70,3 +70,6 @@ A camada da frente nunca pode esconder inimigo, tiro, aviso de golpe ou botão. 
 - O prompt chegou: é o do estúdio de 20 agentes (docs/ESTUDIO.md). O papel 02 melhora a Lia a partir do teste detalhado e mostra ao dono antes de trocar no jogo.
 
 - **Lia versão 2 no jogo** (docs/fotos/lia-nova.png): peças em cunha dão mechas pontudas, queixo afinado e saia rodada; roupa inicial refeita; pés no macacão. A Guardiã também foi refeita (docs/fotos/guardia-nova.png). Falta levar o mesmo nível aos outros penteados e aos monstros.
+
+## Habilidades, regra do dono
+- **As habilidades não podem lembrar a personagem do jogo concorrente.** Leque, perfurante, chuva, "ataque duplo" e agarrar são provisórios e vão sair. Proposta em [HABILIDADES.md](HABILIDADES.md); nada novo nas habilidades antes de ele aprovar.

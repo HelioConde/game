@@ -28,6 +28,7 @@ Só regras, medidas e preferências. **Nenhum código, modelo, imagem ou som do 
 A largura da tela (2 unidades) é suposição do estudo.
 
 ## Mecânicas a trazer
+**Atenção:** o dono pediu depois que as habilidades sejam originais. Valem daqui só as regras gerais (congelamento, pausa no impacto, combo que enche mana). Ver HABILIDADES.md.
 - **Congelamento do especial:** 0,35–0,6 s com a tela tingida na cor do herói, zoom leve, mundo parado e herói invencível; o dano sai depois da pose.
 - **Pausa no impacto:** só em crítico, finalizador e especial (0,09–0,18 s). Nunca no chefe nem no combo comum.
 - **Crítico:** correr durante o combo + ataque. **Ataque duplo:** correr no último golpe + ataque. **Agarrar:** perto do inimigo, frente + ataque.
