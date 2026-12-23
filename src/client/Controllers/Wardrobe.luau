@@ -1,35 +1,49 @@
 --!strict
--- Tela de trocar roupa. A personagem de verdade fica visível à esquerda e muda na
--- hora; a tela só mexe na mochila (Loot) e avisa a roupa nova por onChange.
+-- Personagem + Inventário. A Lia de verdade aparece na janela da esquerda, pela
+-- câmera do jogo, e troca de roupa na hora. A tela só mexe na mochila (Loot) e avisa
+-- a roupa nova por onChange.
 -- EQUIPAMENTO dá atributo. VISUAL só muda a aparência, por cima do equipamento.
+-- Um toque escolhe e compara; outro toque no mesmo item equipa.
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Controls = require("./Controls")
+local Fx = require("./Fx")
 local Hud = require("./Hud")
 local Loot = require(ReplicatedStorage.Shared.Loot)
 local Outfits = require(ReplicatedStorage.Shared.Outfits)
+local Progress = require(ReplicatedStorage.Shared.Progress)
+local Ui = require("./Ui")
 
 local Wardrobe = {}
 
-local WHITE = Color3.new(1, 1, 1)
-local INK = Color3.fromRGB(28, 24, 40)
-local SLATE = Color3.fromRGB(62, 58, 84)
-local GREY = Color3.fromRGB(176, 172, 196)
-local YELLOW = Color3.fromRGB(255, 214, 64)
-local GREEN = Color3.fromRGB(96, 226, 130)
-local WORN = Color3.fromRGB(38, 92, 74)
-local ORANGE = Color3.fromRGB(240, 130, 40)
-local RED = Color3.fromRGB(255, 104, 104)
-local TITLE = Enum.Font.FredokaOne
+local WHITE, DIM, CYAN = Ui.WHITE, Ui.DIM, Ui.CYAN
+local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
 
-local RARITY: { [string]: { name: string, color: Color3 } } = {
-	comum = { name = "Comum", color = Color3.fromRGB(205, 208, 220) },
-	raro = { name = "Raro", color = Color3.fromRGB(80, 170, 255) },
-	epico = { name = "Épico", color = Color3.fromRGB(200, 120, 255) },
-	lendario = { name = "Lendário", color = Color3.fromRGB(255, 186, 50) },
+local RARITY: { [string]: { name: string, tile: Color3, line: Color3 } } = {
+	comum = {
+		name = "Comum",
+		tile = Color3.fromRGB(104, 114, 138),
+		line = Color3.fromRGB(184, 192, 212),
+	},
+	raro = {
+		name = "Raro",
+		tile = Color3.fromRGB(48, 104, 178),
+		line = Color3.fromRGB(108, 184, 255),
+	},
+	epico = {
+		name = "Épico",
+		tile = Color3.fromRGB(120, 62, 162),
+		line = Color3.fromRGB(212, 142, 255),
+	},
+	lendario = {
+		name = "Lendário",
+		tile = Color3.fromRGB(168, 120, 34),
+		line = Color3.fromRGB(255, 208, 92),
+	},
 }
 local SLOT_NAMES: { [string]: string } = {
 	elmo = "Tiara",
@@ -44,42 +58,71 @@ local SLOT_NAMES: { [string]: string } = {
 	costas = "Costas",
 }
 local SET_NAMES: { [string]: string } = { guardia = "Guardiã" } -- os que têm acento
-local ROWS, COLUMNS = 3, 2
-local PAGE = ROWS * COLUMNS
-local CHIPS = 3
-local TOUCH = 0.127 -- altura de botão: 44 px num celular de 360 px de altura
-
-type Entry = { item: Loot.Item? } -- sem item = voltar a mostrar o equipado
-type Slot = { slot: string, frame: Frame, stripe: Frame, badge: Frame }
-type Card = {
-	frame: Frame,
-	stripe: Frame,
-	name: TextLabel,
-	meta: TextLabel,
-	stats: { TextLabel },
-	note: TextLabel,
-	center: TextLabel, -- cartões especiais: "igual ao equipado", "ver mais"
-	tap: () -> (),
+local GROUPS: { { name: string, icon: string, slots: { string } } } = {
+	{ name = "Arma", icon = "arma", slots = { "arma" } },
+	{
+		name = "Armadura",
+		icon = "armadura",
+		slots = { "elmo", "peito", "calca", "luvas", "botas", "capa" },
+	},
+	{ name = "Acessório", icon = "acessorio", slots = { "cabeca", "mascara", "costas" } },
 }
-type Chip = { frame: Frame, text: TextLabel, set: string? }
+local COLUMNS = 7
+local GAP = 5
+local TILE_DETAIL = 16 -- blocos por desenho pequeno: até 56 deles na tela
+local TOUCH = 44 -- menor alvo de toque, em pixels
 
-local gui: Frame
-local tabs: { [string]: Frame } = {}
-local slotButtons: { Slot } = {}
-local cards: { Card } = {}
-local chips: { Chip } = {}
-local empty: TextLabel
-local total: TextLabel
-local main: Frame
+type Tile = {
+	box: Ui.Box,
+	line: Frame,
+	fill: Frame,
+	art: Frame,
+	drawn: string?, -- peça já desenhada aqui
+	empty: Frame?, -- ícone do espaço vazio
+	mark: Frame,
+	better: Frame,
+	level: TextLabel,
+}
+-- Medidas da tela aberta agora, em pixels.
+type Layout = {
+	compact: boolean, -- celular e tablet: dois painéis
+	tile: number,
+	top: number,
+	bottom: number,
+	window: { x: number, w: number }, -- a janela da Lia
+	slots: { x: number, w: number },
+	info: { x: number, y: number, w: number, h: number },
+	bagX: number,
+	bagW: number,
+	rows: number,
+}
+
+local screen: ScreenGui? = nil
+local root: Frame? = nil
+local veil: Part? = nil
+local at: Layout
+
+local slotTiles: { [string]: Tile } = {}
+local tiles: { Tile } = {}
+local infoBox: Ui.Box
+local slotsBox: Ui.Box
+local pageText: TextLabel
+local countText: TextLabel
+local mainBox: Ui.Box
 local mainText: TextLabel
+local pickTab: (number) -> ()
+local pickFilter: (number) -> ()
 
 local changed: (Outfits.Outfit) -> () = function() end
 local bag: Loot.Bag = Loot.newBag()
 local who = ""
+local save: Progress.Save? = nil
 local look = false -- aba VISUAL
-local slot = Outfits.SLOTS[1]
+local filter = 1 -- 1 = tudo; depois, GROUPS
+local only: string? = nil -- só um espaço, ao tocar nele
 local page = 1
-local entries: { Entry } = {}
+local entries: { Loot.Item } = {}
+local chosen: Loot.Item? = nil
 
 -- ------------------------------------------------------------------ dados
 
@@ -117,12 +160,12 @@ local function setOf(piece: string): string?
 	return nil
 end
 
-local function missing(set: string): number
+local function owned(set: string): (number, number)
 	local pieces = {}
 	for where, id in Outfits.SETS[set] do
 		table.insert(pieces, { id = id, slot = where, set = set })
 	end
-	return Loot.missing(bag, pieces)
+	return #pieces - Loot.missing(bag, pieces), #pieces
 end
 
 -- Aceita a chave ("guardia") ou o nome pronto ("Guardiã").
@@ -130,9 +173,9 @@ function Wardrobe.setName(set: string): string
 	return SET_NAMES[set] or string.upper(string.sub(set, 1, 1)) .. string.sub(set, 2)
 end
 
-local function hasBetter(where: string): boolean
+local function hasBetter(where: string?): boolean
 	for _, item in bag.items do
-		if item.slot == where and Loot.better(bag, item) then
+		if (where == nil or item.slot == where) and Loot.better(bag, item) then
 			return true
 		end
 	end
@@ -140,120 +183,202 @@ local function hasBetter(where: string): boolean
 end
 
 local function stronger(a: Loot.Item, b: Loot.Item): boolean
-	local only = Loot.newBag()
-	only.items = { b }
-	only.equipped[b.slot] = b.uid
-	return Loot.better(only, a)
+	local one = Loot.newBag()
+	one.items = { b }
+	one.equipped[b.slot] = b.uid
+	return Loot.better(one, a)
 end
 
--- A ordem só é refeita ao trocar de aba ou espaço: o cartão não foge do dedo.
+-- Está em uso na aba atual? No visual, qualquer cópia da mesma peça conta.
+local function inUse(item: Loot.Item): boolean
+	if not look then
+		return bag.equipped[item.slot] == item.uid
+	end
+	local worn = find(bag.look[item.slot])
+	return worn ~= nil and worn.piece == item.piece
+end
+
+local function accepts(slot: string): boolean
+	if only then
+		return slot == only
+	elseif filter == 1 then
+		return true
+	end
+	return table.find(GROUPS[filter - 1].slots, slot) ~= nil
+end
+
+local function slotOrder(slot: string): number
+	local n = 0
+	for _, group in GROUPS do
+		for _, name in group.slots do
+			n += 1
+			if name == slot then
+				return n
+			end
+		end
+	end
+	return n + 1
+end
+
+-- A ordem só é refeita ao abrir ou trocar o filtro: o item não foge do dedo.
 local function sortEntries()
-	table.clear(entries)
-	local items: { Loot.Item } = {}
+	entries = {}
 	local shown: { [string]: boolean } = {}
-	local wearing = if look then bag.look[slot] else bag.equipped[slot]
-	local worn = find(wearing)
-	if look and worn then
-		shown[worn.piece] = true -- no visual, peça repetida aparece uma vez só
-		table.insert(items, worn)
-	end
 	for _, item in bag.items do
-		if item.slot == slot and not (look and shown[item.piece]) then
-			shown[item.piece] = true
-			table.insert(items, item)
+		if accepts(item.slot) and not (look and shown[item.piece]) then
+			shown[item.piece] = true -- no visual, peça repetida aparece uma vez só
+			table.insert(entries, item)
 		end
 	end
-	-- em uso primeiro; depois a mais forte, pela mesma régua do "equipar melhor"
-	table.sort(items, function(a, b)
-		if a.uid == wearing or b.uid == wearing then
-			return a.uid == wearing and b.uid ~= wearing
-		end
-		if stronger(a, b) or stronger(b, a) then
+	local using: { [Loot.Item]: boolean } = {}
+	for _, item in entries do
+		using[item] = inUse(item)
+	end
+	-- em uso primeiro; depois por espaço e, em cada um, da mais forte para a mais fraca
+	table.sort(entries, function(a, b)
+		if using[a] ~= using[b] then
+			return using[a]
+		elseif a.slot ~= b.slot then
+			return slotOrder(a.slot) < slotOrder(b.slot)
+		elseif stronger(a, b) or stronger(b, a) then
 			return stronger(a, b)
 		end
 		return a.uid > b.uid
 	end)
-	if look and #items > 0 then
-		table.insert(entries, {})
-	end
-	for _, item in items do
-		table.insert(entries, { item = item })
-	end
+	page = 1
 end
 
--- --------------------------------------------------------------- desenho
+-- ------------------------------------------------------------------ medidas
 
--- Quanto menos atributos, maior a letra de cada um.
-local function spread(card: Card, count: number)
-	-- com três, eles tomam a linha toda e o aviso do conjunto sai
-	local w = (if count == 3 then 0.92 else 0.61) / count
-	card.note.Visible = count < 3
-	for i, text in card.stats do
-		text.Position = UDim2.fromScale(0.065 + (i - 1) * w, 0.53)
-		text.Size = UDim2.fromScale(w - 0.01, 0.4)
+local function measure(): Layout
+	local view = Workspace.CurrentCamera.ViewportSize
+	local W, H = view.X, view.Y
+	local touch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	if touch or H < 520 or W < 1000 then
+		local m = 8
+		local head = TOUCH
+		local top, bottom = m + head + 6, H - m
+		-- cabe na largura e deixa pelo menos 5 linhas
+		local tile = math.floor(
+			math.clamp(
+				math.min((W * 0.44 - 16) / COLUMNS, (bottom - top - TOUCH - 10) / 5) - GAP,
+				TOUCH,
+				64
+			)
+		)
+		local bagW = COLUMNS * (tile + GAP) - GAP + 16
+		local slotsW = 3 * (tile + GAP) - GAP + 16
+		local slotsX = W - m - bagW - 6 - slotsW
+		local slotsBoxInfo = { x = slotsX, w = slotsW }
+		return {
+			compact = true,
+			tile = tile,
+			top = m,
+			bottom = bottom,
+			window = { x = m, w = slotsX - m },
+			slots = slotsBoxInfo,
+			info = { x = slotsX, y = top, w = slotsW, h = bottom - top },
+			bagX = W - m - bagW,
+			bagW = bagW,
+			rows = math.floor((bottom - top - TOUCH - 10) / (tile + GAP)),
+		}
 	end
-end
-
-local function drawStats(card: Card, item: Loot.Item, worn: Loot.Item?)
-	local own = worn ~= nil and worn.uid == item.uid
-	local base = if worn and not own then worn.stats else { hp = 0, power = 0, mana = 0 }
-	local values: { { name: string, diff: number } } = {
-		{ name = "vida", diff = item.stats.hp - base.hp },
-		{ name = "força", diff = math.round((item.stats.power - base.power) * 100) },
-		{ name = "mana", diff = item.stats.mana - base.mana },
+	local k = math.min(W / 1280, H / 720)
+	local m, gap = 16 * k, 8 * k
+	local tile = 54 * k
+	local bagW = COLUMNS * (tile + GAP) - GAP + 32 * k
+	local infoW = 272 * k
+	local slotsW = 3 * (tile + GAP) - GAP + 24 * k
+	local top, bottom = 18 * k, H - 18 * k
+	local bagX = W - m - bagW
+	local infoX = bagX - gap - infoW
+	local slotsX = infoX - gap - slotsW
+	return {
+		compact = false,
+		tile = tile,
+		top = top,
+		bottom = bottom,
+		window = { x = m, w = slotsX - m },
+		slots = { x = slotsX, w = slotsW },
+		info = { x = infoX, y = top, w = infoW, h = bottom - top },
+		bagX = bagX,
+		bagW = bagW,
+		rows = math.floor((bottom - top - 190 * k) / (tile + GAP)),
 	}
-	local n = 0
-	for _, value in values do
-		local name, diff = value.name, value.diff
-		if diff ~= 0 then
-			n += 1
-			local text = card.stats[n]
-			text.Text = if own
-				then `{diff} {name}`
-				elseif diff > 0 then `+{diff} {name}` -- o sinal e a cor bastam
-				else `{diff} {name}`
-			text.TextColor3 = if own then WHITE elseif diff > 0 then GREEN else RED
+end
+
+-- Enquadramento da Lia para CameraRig.portrait, nesta tela: em que fração da largura
+-- ela fica, quantos studs de altura aparecem e a altura do centro acima dos pés.
+function Wardrobe.framing(): (number, number, number)
+	local view = Workspace.CurrentCamera.ViewportSize
+	local m = measure()
+	local center = (m.window.x + m.window.w / 2) / view.X
+	-- com o arco na mão ela ocupa uns 5,4 studs de largura
+	local high = math.max(if m.compact then 10 else 11.6, 5.4 * view.Y / m.window.w)
+	return center, high, high * (if m.compact then 0.44 else 0.39)
+end
+
+-- ---------------------------------------------------------------- quadradinho
+
+local function newTile(parent: Ui.Box, x: number, y: number, size: number, icon: string?): Tile
+	local box = Ui.box(parent, x, y, size, size)
+	local line = Ui.box(box, 0, 0, size, size, Ui.LINE)
+	local edge = math.max(1.5, size * 0.04)
+	local fill = Ui.box(box, edge, edge, size - edge * 2, size - edge * 2, Ui.STEEL)
+	local art = Ui.box(box, size * 0.13, size * 0.1, size * 0.74, size * 0.74)
+	local empty = if icon then Ui.icon(box, size / 2, size / 2, size * 0.46, icon, Ui.LINE) else nil
+
+	local mark = Ui.box(box, 0, size * 0.7, size * 0.3, size * 0.3, Ui.MARK)
+	Ui.write(mark, 0, size * 0.02, size * 0.3, size * 0.26, "E", Ui.NIGHT)
+	local better = Ui.box(box, size * 0.7, size * 0.03, size * 0.27, size * 0.27)
+	Ui.icon(better, size * 0.135, size * 0.135, size * 0.24, "sobe", Ui.LIME)
+	local level =
+		Ui.write(box, size * 0.42, size * 0.72, size * 0.52, size * 0.24, "", WHITE, RIGHT)
+	Ui.outline(level, Ui.NIGHT, 1.5)
+	return {
+		box = box,
+		line = line.frame,
+		fill = fill.frame,
+		art = art.frame,
+		drawn = nil,
+		empty = empty,
+		mark = mark.frame,
+		better = better.frame,
+		level = level,
+	}
+end
+
+local function setTile(
+	tile: Tile,
+	item: Loot.Item?,
+	marked: boolean,
+	better: boolean,
+	picked: boolean
+)
+	local rarity = if item then RARITY[item.rarity] else nil
+	tile.fill.BackgroundColor3 = if rarity then rarity.tile else Ui.STEEL
+	tile.fill.BackgroundTransparency = if rarity then 0.05 else 0.35
+	tile.line.BackgroundColor3 = if picked then WHITE elseif rarity then rarity.line else Ui.LINE
+	tile.line.BackgroundTransparency = if picked or rarity then 0 else 0.6
+	tile.mark.Visible = marked
+	tile.better.Visible = better
+	tile.level.Text = if item and not look then tostring(item.level) else ""
+	if tile.empty then
+		tile.empty.Visible = item == nil
+	end
+	local piece = if item then item.piece else nil
+	if tile.drawn ~= piece then
+		tile.drawn = piece
+		for _, child in tile.art:GetChildren() do
+			child:Destroy()
+		end
+		if piece then
+			Ui.drawPiece(tile.art, piece, who, TILE_DETAIL, 0)
 		end
 	end
-	if n == 0 then
-		card.stats[1].Text = "= igual"
-		card.stats[1].TextColor3 = GREY
-	end
-	spread(card, math.max(1, n))
 end
 
-local function drawCard(card: Card, item: Loot.Item)
-	local rarity = RARITY[item.rarity]
-	local piece = Outfits.PIECES[item.piece]
-	card.stripe.Visible = true
-	card.stripe.BackgroundColor3 = rarity.color
-	card.name.Text = if piece then piece.name else item.piece
-	card.meta.TextColor3 = rarity.color
-
-	local worn = find(if look then bag.look[slot] else bag.equipped[slot])
-	local wearing = worn ~= nil
-		and (if look then worn.piece == item.piece else worn.uid == item.uid)
-	if wearing then
-		card.frame.BackgroundColor3 = WORN
-	end
-	local set = setOf(item.piece)
-	local lacking = if set then missing(set) else 0
-	card.note.Text = if wearing
-		then (if look then "EM USO" else "EQUIPADO")
-		elseif not set then ""
-		elseif lacking > 0 then `falta {lacking}`
-		else "completo"
-	card.note.TextColor3 = if wearing then GREEN elseif lacking > 0 then YELLOW else GREY
-	if look then
-		card.meta.Text = rarity.name
-		card.stats[1].Text = if set then Wardrobe.setName(set) else "Acessório"
-		card.stats[1].TextColor3 = GREY
-		spread(card, 1)
-	else
-		card.meta.Text = `{rarity.name} Nv {item.level}`
-		drawStats(card, item, worn)
-	end
-end
+-- ------------------------------------------------------------------ ações
 
 local refresh: () -> ()
 
@@ -262,119 +387,27 @@ local function apply()
 	refresh()
 end
 
-local function wear(item: Loot.Item)
+-- Equipa, ou põe e tira o visual.
+local function use(item: Loot.Item)
 	if not look then
+		if inUse(item) then
+			return
+		end
 		Loot.equip(bag, item.uid)
 	else
-		local worn = find(bag.look[slot])
-		-- tocar de novo no que está em uso tira
-		Loot.setLook(bag, slot, if worn and worn.piece == item.piece then nil else item.uid)
+		Loot.setLook(bag, item.slot, if inUse(item) then nil else item.uid)
 	end
+	Fx.sound("good")
 	apply()
 end
 
-local function drawCards()
-	local paged = #entries > PAGE
-	local size = if paged then PAGE - 1 else PAGE -- o último cartão vira "ver mais"
-	local pages = math.max(1, math.ceil(#entries / size))
-	page = (page - 1) % pages + 1
-	for i, card in cards do
-		local entry = entries[(page - 1) * size + i]
-		local more = paged and i == PAGE
-		card.frame.Visible = more or (i <= size and entry ~= nil)
-		card.frame.BackgroundColor3 = SLATE
-		card.stripe.Visible = false
-		card.center.Text, card.name.Text, card.meta.Text, card.note.Text = "", "", "", ""
-		for _, text in card.stats do
-			text.Text = ""
-		end
-		if more then
-			card.center.Text = `Ver mais {page}/{pages} >`
-			card.tap = function()
-				page += 1
-				refresh()
-			end
-		elseif entry then
-			local item = entry.item
-			if item then
-				drawCard(card, item)
-				card.tap = function()
-					wear(item)
-				end
-			else
-				card.center.Text = "Igual ao equipado"
-				if bag.look[slot] == nil then
-					card.frame.BackgroundColor3 = WORN
-				end
-				card.tap = function()
-					Loot.setLook(bag, slot, nil)
-					apply()
-				end
-			end
-		end
+local function choose(item: Loot.Item)
+	if chosen == item then
+		use(item)
+	else
+		chosen = item
+		refresh()
 	end
-	empty.Visible = #entries == 0
-end
-
-local function drawChips()
-	local names: { string } = {}
-	for name in Outfits.SETS do
-		table.insert(names, name)
-	end
-	-- mais completo primeiro; se um dia houver muitos, cabem os 3 mais adiantados
-	table.sort(names, function(a, b)
-		local x, y = missing(a), missing(b)
-		return if x ~= y then x < y else a < b
-	end)
-	for i, chip in chips do
-		local set = names[i]
-		chip.set = set
-		chip.frame.Visible = look and set ~= nil
-		if set then
-			local lacking = missing(set)
-			chip.text.Text =
-				`{Wardrobe.setName(set)}\n{if lacking > 0 then `falta {lacking}` else "completo"}`
-			chip.text.TextColor3 = if lacking > 0 then WHITE else YELLOW
-		end
-	end
-end
-
-function refresh()
-	tabs.gear.BackgroundColor3 = if look then SLATE else ORANGE
-	tabs.look.BackgroundColor3 = if look then ORANGE else SLATE
-
-	local upgrades = false
-	for _, button in slotButtons do
-		local worn = find(if look then bag.look[button.slot] else bag.equipped[button.slot])
-		local better = not look and hasBetter(button.slot)
-		upgrades = upgrades or better
-		button.frame.BackgroundColor3 = if button.slot == slot then ORANGE else SLATE
-		button.stripe.Visible = worn ~= nil
-		if worn then
-			button.stripe.BackgroundColor3 = RARITY[worn.rarity].color
-		end
-		button.badge.Visible = better
-	end
-	drawCards()
-	drawChips()
-
-	local stats = Loot.stats(bag)
-	total.Visible = not look
-	total.Text = `+{stats.hp} vida · +{math.round(stats.power * 100)} força · +{stats.mana} mana`
-	local dressed = next(bag.look) ~= nil
-	mainText.Text = if look
-		then "TIRAR VISUAL"
-		elseif upgrades then "EQUIPAR MELHOR"
-		else "TUDO NO MELHOR"
-	main.BackgroundColor3 = if (look and dressed) or (not look and upgrades) then ORANGE else SLATE
-end
-
--- ------------------------------------------------------------------ ações
-
-local function show(inLook: boolean, where: string)
-	look, slot, page = inLook, where, 1
-	sortEntries()
-	refresh()
 end
 
 local function mainAction()
@@ -388,6 +421,7 @@ local function mainAction()
 			end
 		end
 	end
+	Fx.sound("good")
 	apply()
 end
 
@@ -400,223 +434,601 @@ local function wearSet(set: string)
 			end
 		end
 	end
+	Fx.sound("good")
 	apply()
+end
+
+local function show(inLook: boolean, newFilter: number, slot: string?)
+	look, filter, only = inLook, newFilter, slot
+	chosen = nil
+	sortEntries()
+	pickTab(if look then 2 else 1)
+	pickFilter(if slot then 0 else filter)
+	refresh()
+end
+
+local function pages(): number
+	return math.max(1, math.ceil(#entries / (at.rows * COLUMNS)))
+end
+
+local function turn(side: number)
+	page = (page - 1 + side) % pages() + 1
+	refresh()
+end
+
+-- ------------------------------------------------------------ coluna do meio
+
+type Stat = { name: string, unit: string, of: (Loot.Stats) -> number }
+local STATS: { Stat } = {
+	{
+		name = "Vida",
+		unit = "",
+		of = function(s)
+			return s.hp
+		end,
+	},
+	{
+		name = "Força",
+		unit = "%",
+		of = function(s)
+			return math.round(s.power * 100)
+		end,
+	},
+	{
+		name = "Mana inicial",
+		unit = "",
+		of = function(s)
+			return s.mana
+		end,
+	},
+}
+
+-- Quanto a personagem tem sem armadura; nil se quem abriu não disse o nível.
+local function bare(index: number): number?
+	local s = save
+	if not s then
+		return nil
+	end
+	return if index == 1
+		then Progress.maxHp(s)
+		elseif index == 2 then math.round(Progress.power(s) * 100)
+		else Config.BAR
+end
+
+local function drawStats(box: Ui.Box, x: number, y: number, w: number, h: number)
+	local stats = Loot.stats(bag)
+	for i, stat in STATS do
+		local row = y + (i - 1) * h
+		local base, extra = bare(i), stat.of(stats)
+		Ui.write(box, x, row + h * 0.2, w * 0.46, h * 0.62, stat.name, DIM, LEFT)
+		if base then
+			Ui.write(
+				box,
+				x + w * 0.44,
+				row + h * 0.2,
+				w * 0.27,
+				h * 0.62,
+				`{base + extra}{stat.unit}`,
+				WHITE,
+				RIGHT
+			)
+		end
+		Ui.write(
+			box,
+			x + w * 0.73,
+			row + h * 0.2,
+			w * 0.27,
+			h * 0.62,
+			if extra > 0 then `+{extra}{stat.unit}` else "-",
+			if extra > 0 then Ui.LIME else DIM,
+			RIGHT
+		)
+	end
+end
+
+local function drawSets(box: Ui.Box, x: number, y: number, w: number, h: number)
+	local names: { string } = {}
+	for name in Outfits.SETS do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	for i, name in names do
+		local row = y + (i - 1) * h
+		local have, all = owned(name)
+		if look and have > 0 then
+			-- o conjunto inteiro é o botão
+			Ui.capsule(
+				box,
+				x,
+				row + h * 0.06,
+				w,
+				h * 0.88,
+				`Vestir {Wardrobe.setName(name)} {have}/{all}`,
+				false,
+				function()
+					wearSet(name)
+				end
+			)
+		else
+			Ui.write(box, x, row + h * 0.24, w * 0.6, h * 0.52, Wardrobe.setName(name), DIM, LEFT)
+			Ui.write(
+				box,
+				x + w * 0.6,
+				row + h * 0.24,
+				w * 0.4,
+				h * 0.52,
+				if have == all then "Completo" else `Faltam {all - have}`,
+				if have == all then Ui.LIME else WHITE,
+				RIGHT
+			)
+		end
+	end
+end
+
+-- Celular: os conjuntos que você tem, lado a lado, com altura de dedo.
+local function drawSetButtons(box: Ui.Box)
+	local names: { string } = {}
+	for name in Outfits.SETS do
+		if owned(name) > 0 then
+			table.insert(names, name)
+		end
+	end
+	table.sort(names)
+	local shown = math.min(2, #names)
+	if shown == 0 then
+		return
+	end
+	Ui.write(box, 0, 0, box.w, 13, "Vestir conjunto", CYAN, LEFT)
+	local w = (box.w - 6) / 2
+	for i = 1, shown do
+		local name = names[i]
+		Ui.capsule(box, (i - 1) * (w + 6), 18, w, TOUCH, Wardrobe.setName(name), false, function()
+			wearSet(name)
+		end)
+	end
+end
+
+-- Item escolhido contra o que está equipado no mesmo espaço.
+local function drawCompare(box: Ui.Box, x: number, y: number, w: number, item: Loot.Item, k: number)
+	local rarity = RARITY[item.rarity]
+	local piece = Outfits.PIECES[item.piece]
+	local set = setOf(item.piece)
+	local detail = SLOT_NAMES[item.slot]
+	if set then
+		local have, all = owned(set)
+		detail = `{detail} · {Wardrobe.setName(set)} {have}/{all}`
+	end
+	local name = if piece then piece.name else item.piece
+	local size = (if at.compact then 58 else 74) * k
+	local tile = newTile(box, x, y, size)
+	setTile(tile, item, inUse(item), false, false)
+	local tx, tw = x + size + 10 * k, w - size - 10 * k
+	local row = y + size + 10 * k
+	if at.compact then
+		-- coluna estreita: o nome usa a largura toda, embaixo do desenho
+		Ui.write(box, tx, y + 8 * k, tw, 17 * k, rarity.name, rarity.line, LEFT)
+		if not look then
+			Ui.write(box, tx, y + 32 * k, tw, 16 * k, `Nível {item.level}`, WHITE, LEFT)
+		end
+		Ui.write(box, x, row - 4 * k, w, 19 * k, name, WHITE, LEFT)
+		Ui.write(box, x, row + 17 * k, w, 14 * k, detail, DIM, LEFT)
+		row += 40 * k
+	else
+		local line = if look then rarity.name else `{rarity.name} · Nível {item.level}`
+		Ui.write(box, tx, y + 2 * k, tw, 18 * k, name, WHITE, LEFT)
+		Ui.write(box, tx, y + 25 * k, tw, 15 * k, line, rarity.line, LEFT)
+		Ui.write(box, tx, y + 46 * k, tw, 14 * k, detail, DIM, LEFT)
+	end
+
+	if look then
+		Ui.write(box, x, row, w, 15 * k, "Só muda a aparência", DIM, LEFT)
+		row += 24 * k
+	else
+		local worn = find(bag.equipped[item.slot])
+		for _, stat in STATS do
+			local new = stat.of(item.stats)
+			local old = if worn then stat.of(worn.stats) else 0
+			if new ~= 0 or old ~= 0 then
+				local diff = new - old
+				local color = if diff > 0 then Ui.LIME elseif diff < 0 then Ui.CORAL else DIM
+				Ui.write(box, x, row, w * 0.34, 16 * k, stat.name, DIM, LEFT)
+				Ui.write(
+					box,
+					x + w * 0.34,
+					row,
+					w * 0.39,
+					16 * k,
+					if inUse(item)
+						then `{new}{stat.unit}`
+						else `{old}{stat.unit} > {new}{stat.unit}`,
+					WHITE,
+					RIGHT
+				)
+				if diff ~= 0 then
+					Ui.icon(
+						box,
+						x + w * 0.79,
+						row + 8 * k,
+						12 * k,
+						if diff > 0 then "sobe" else "desce",
+						color
+					)
+				end
+				if not inUse(item) then
+					Ui.write(
+						box,
+						x + w * 0.82,
+						row,
+						w * 0.18,
+						16 * k,
+						if diff > 0 then `+{diff}` elseif diff < 0 then tostring(diff) else "=",
+						color,
+						RIGHT
+					)
+				end
+				row += 22 * k
+			end
+		end
+	end
+
+	local using = inUse(item)
+	local text = if look
+		then (if using then "Tirar visual" else "Usar visual")
+		elseif using then "Equipado"
+		else "Equipar"
+	Ui.capsule(
+		box,
+		x,
+		row + 6 * k,
+		w,
+		if at.compact then math.max(TOUCH, 40 * k) else 40 * k,
+		text,
+		not using or look,
+		function()
+			use(item)
+		end
+	)
+end
+
+local function clear(box: Ui.Box)
+	for _, child in box.frame:GetChildren() do
+		child:Destroy()
+	end
+end
+
+local function drawInfo()
+	clear(infoBox)
+	local w, h = infoBox.w, infoBox.h
+	if at.compact then
+		-- no celular a comparação cobre os espaços; sem item escolhido, some
+		infoBox.frame.Visible = chosen ~= nil
+		if not chosen then
+			return
+		end
+		local back = Ui.panel(infoBox, 0, 0, w, h, 0.04)
+		drawCompare(back, 9, 12, w - 18, chosen, w / 178)
+		Ui.capsule(back, 9, h - TOUCH - 9, w - 18, TOUCH, "Voltar", false, function()
+			chosen = nil
+			refresh()
+		end)
+		return
+	end
+	local k = w / 272
+	local panel = Ui.panel(infoBox, 0, 0, w, h)
+	local x, inner = 16 * k, w - 32 * k
+	Ui.section(panel, x, 18 * k, inner, 18 * k, "Atributos")
+	Ui.write(panel, x + inner * 0.44, 48 * k, inner * 0.27, 13 * k, "Total", DIM, RIGHT)
+	Ui.write(panel, x + inner * 0.73, 48 * k, inner * 0.27, 13 * k, "Armadura", DIM, RIGHT)
+	drawStats(panel, x, 64 * k, inner, 27 * k)
+	Ui.section(panel, x, 166 * k, inner, 18 * k, "Conjuntos")
+	drawSets(panel, x, 196 * k, inner, 36 * k)
+	Ui.section(panel, x, 326 * k, inner, 18 * k, "Item escolhido")
+	if chosen then
+		drawCompare(panel, x, 360 * k, inner, chosen, k)
+	else
+		Ui.write(panel, x, 420 * k, inner, 16 * k, "Toque em uma peça", DIM)
+		Ui.write(panel, x, 442 * k, inner, 16 * k, "para comparar", DIM)
+	end
+end
+
+-- ---------------------------------------------------------------- desenho
+
+local function drawSlots()
+	for slot, tile in slotTiles do
+		local item = find(if look then bag.look[slot] else bag.equipped[slot])
+		setTile(tile, item, false, not look and hasBetter(slot), only == slot)
+	end
+end
+
+local totals: Ui.Box? = nil -- celular: atributos embaixo dos espaços
+
+function refresh()
+	if not root then
+		return
+	end
+	drawSlots()
+	local size = at.rows * COLUMNS
+	page = math.min(page, pages())
+	for i, tile in tiles do
+		local item = entries[(page - 1) * size + i]
+		local using = item ~= nil and inUse(item)
+		local better = item ~= nil and not look and Loot.better(bag, item)
+		setTile(tile, item, using, better, item ~= nil and item == chosen)
+	end
+	countText.Text = `{#bag.items}/{Loot.CAP}`
+	pageText.Text = `{page}/{pages()}`
+
+	local useful = if look then next(bag.look) ~= nil else hasBetter(nil)
+	mainBox.frame.BackgroundColor3 = if useful then Ui.VIVID else Ui.STEEL
+	mainText.Text = if look
+		then "Tirar visual"
+		elseif useful then "Equipar melhor"
+		else "Tudo no melhor"
+
+	local small = totals
+	if small then
+		clear(small)
+		if look then
+			drawSetButtons(small)
+		else
+			drawStats(small, 0, 0, small.w, small.h / 3)
+		end
+	end
+	drawInfo()
 end
 
 -- -------------------------------------------------------------- construção
 
-local function frame(parent: Instance, pos: UDim2, size: UDim2, color: Color3): Frame
-	local f = Instance.new("Frame")
-	f.Position = pos
-	f.Size = size
-	f.BackgroundColor3 = color
-	f.BorderSizePixel = 0
-	f.Parent = parent
-	return f
-end
-
-local function round(parent: Instance, scale: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(scale, 0)
-	c.Parent = parent
-end
-
-local function label(parent: Instance, x: number, y: number, w: number, h: number): TextLabel
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency = 1
-	l.Position = UDim2.fromScale(x, y)
-	l.Size = UDim2.fromScale(w, h)
-	l.Font = TITLE
-	l.Text = ""
-	l.TextScaled = true
-	l.TextColor3 = WHITE
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = INK
-	stroke.Thickness = 1.5
-	stroke.Parent = l
-	l.Parent = parent
-	return l
-end
-
-local function button(
-	parent: Instance,
-	x: number,
-	y: number,
-	w: number,
-	h: number,
-	onTap: () -> ()
-): Frame
-	local b = frame(parent, UDim2.fromScale(x, y), UDim2.fromScale(w, h), SLATE)
-	b.Active = true
-	round(b, 0.2)
-	b.InputBegan:Connect(function(input: InputObject)
-		local kind = input.UserInputType
-		if
-			(kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1)
-			and input.UserInputState ~= Enum.UserInputState.Change -- dedo só passando por cima
-		then
-			onTap()
+local function buildSlots(all: Ui.Box, y: number, title: number, space: number)
+	local s = at.slots
+	slotsBox = Ui.panel(all, s.x, y, s.w, at.bottom - y)
+	local pad = (s.w - 3 * (at.tile + GAP) + GAP) / 2
+	local row = space
+	table.clear(slotTiles)
+	for _, group in GROUPS do
+		Ui.write(slotsBox, pad, row, s.w - pad * 2, title, group.name, CYAN, LEFT)
+		row += title + space * 0.5
+		for i, slot in group.slots do
+			local column, line = (i - 1) % 3, (i - 1) // 3
+			local tile = newTile(
+				slotsBox,
+				pad + column * (at.tile + GAP),
+				row + line * (at.tile + GAP),
+				at.tile,
+				slot
+			)
+			Ui.onTap(tile.box, function()
+				-- tocar de novo no mesmo espaço volta a mostrar tudo
+				show(look, 1, if only == slot then nil else slot)
+			end)
+			slotTiles[slot] = tile
 		end
-	end)
-	return b
-end
-
--- Triângulo para cima, em degraus: a fonte do jogo não tem esse símbolo.
-local function arrowUp(parent: Frame): Frame
-	local box = frame(parent, UDim2.fromScale(0.97, 0.06), UDim2.fromScale(0.34, 0.34), INK)
-	box.AnchorPoint = Vector2.new(1, 0)
-	box.SizeConstraint = Enum.SizeConstraint.RelativeYY
-	round(box, 0.3)
-	for i, w in { 0.2, 0.46, 0.72 } do
-		local size = UDim2.fromScale(w, 0.21)
-		frame(box, UDim2.fromScale(0.5 - w / 2, 0.18 + (i - 1) * 0.2), size, GREEN)
+		row += math.ceil(#group.slots / 3) * (at.tile + GAP) - GAP + space
 	end
-	return box
-end
-
-local function buildCard(panel: Frame, i: number)
-	local column, row = (i - 1) % COLUMNS, (i - 1) // COLUMNS
-	local card: Card
-	local f = button(panel, 0.02 + column * 0.49, 0.433 + row * 0.142, 0.47, 0.13, function()
-		card.tap()
-	end)
-	local stripe = frame(f, UDim2.fromScale(0.015, 0.1), UDim2.fromScale(0.025, 0.8), WHITE)
-	round(stripe, 0.5)
-	local name = label(f, 0.065, 0.08, 0.55, 0.42)
-	local meta = label(f, 0.63, 0.1, 0.34, 0.38)
-	local note = label(f, 0.69, 0.54, 0.28, 0.36)
-	local center = label(f, 0.08, 0.25, 0.84, 0.5)
-	name.TextXAlignment = Enum.TextXAlignment.Left
-	meta.TextXAlignment = Enum.TextXAlignment.Right
-	note.TextXAlignment = Enum.TextXAlignment.Right
-	local stats: { TextLabel } = {}
-	for n = 1, 3 do
-		stats[n] = label(f, 0.065, 0.53, 0.2, 0.4)
-		stats[n].TextXAlignment = Enum.TextXAlignment.Left
-	end
-	card = {
-		frame = f,
-		stripe = stripe,
-		name = name,
-		meta = meta,
-		stats = stats,
-		note = note,
-		center = center,
-		tap = function() end,
-	}
-	cards[i] = card
-end
-
-local function build()
-	-- a esquerda fica livre para a personagem
-	local panel = frame(gui, UDim2.fromScale(0.39, 0.015), UDim2.fromScale(0.595, 0.97), INK)
-	panel.BackgroundTransparency = 0.08
-	panel.Active = true
-	round(panel, 0.03)
-
-	for i, name in { "gear", "look" } do
-		local tab = button(panel, 0.02 + (i - 1) * 0.405, 0.014, 0.395, TOUCH, function()
-			show(name == "look", slot)
-		end)
-		label(tab, 0.06, 0.22, 0.88, 0.56).Text = if i == 1 then "EQUIPAMENTO" else "VISUAL"
-		tabs[name] = tab
-	end
-	local close = button(panel, 0.84, 0.014, 0.14, TOUCH, Wardrobe.close)
-	close.BackgroundColor3 = RED
-	label(close, 0.1, 0.18, 0.8, 0.64).Text = "X"
-
-	local all: { string } = {}
-	for _, list in { Outfits.SLOTS, Outfits.ACCESSORIES } do
-		for _, name in list do
-			table.insert(all, name)
+	totals = nil
+	if at.compact then
+		local left = slotsBox.h - row - 4
+		if left > 36 then
+			totals = Ui.box(slotsBox, pad, row, s.w - pad * 2, math.min(left, 100))
 		end
 	end
-	for i, name in all do
-		local column, row = (i - 1) % 5, (i - 1) // 5
-		local b = button(panel, 0.02 + column * 0.194, 0.153 + row * 0.139, 0.184, TOUCH, function()
-			show(look, name)
-		end)
-		local stripe = frame(b, UDim2.fromScale(0.12, 0.8), UDim2.fromScale(0.76, 0.1), WHITE)
-		round(stripe, 0.5)
-		label(b, 0.08, 0.2, 0.84, 0.5).Text = SLOT_NAMES[name] or name
-		local badge = arrowUp(b)
-		slotButtons[i] = { slot = name, frame = b, stripe = stripe, badge = badge }
-	end
+end
 
-	for i = 1, PAGE do
-		buildCard(panel, i)
+local function buildBag(all: Ui.Box, headY: number, gridY: number, barH: number, k: number)
+	local h = at.bottom - at.top
+	local panel = Ui.panel(all, at.bagX, at.top, at.bagW, h)
+	local pad = (at.bagW - COLUMNS * (at.tile + GAP) + GAP) / 2
+	local closeSize = math.max(TOUCH, 46 * k)
+	if not at.compact then
+		Ui.heading(panel, pad, 12 * k, 46 * k, "mochila", "Inventário")
 	end
-	empty = label(panel, 0.1, 0.52, 0.8, 0.16)
-	empty.Text = "Nenhuma peça aqui ainda.\nVença o chefe para ganhar!"
-	empty.TextColor3 = GREY
+	local filterW = if at.compact then at.bagW - closeSize - 6 else at.bagW - pad * 2
+	local names = { "Tudo" }
+	for _, group in GROUPS do
+		table.insert(names, "#" .. group.icon)
+	end
+	pickFilter = Ui.tabs(
+		panel,
+		if at.compact then 0 else pad,
+		headY,
+		filterW,
+		if at.compact then TOUCH else 38 * k,
+		names,
+		function(i)
+			show(look, i, nil)
+		end
+	)
+	Ui.close(
+		panel,
+		at.bagW - closeSize - (if at.compact then 0 else 8 * k),
+		if at.compact then 0 else 12 * k,
+		closeSize,
+		Wardrobe.close
+	)
 
-	total = label(panel, 0.03, 0.895, 0.52, 0.06)
-	total.TextXAlignment = Enum.TextXAlignment.Left
-	for i = 1, CHIPS do
-		local chip: Chip
-		local b = button(panel, 0.02 + (i - 1) * 0.185, 0.859, 0.175, TOUCH, function()
-			if chip.set then
-				wearSet(chip.set)
+	table.clear(tiles)
+	for i = 1, at.rows * COLUMNS do
+		local column, line = (i - 1) % COLUMNS, (i - 1) // COLUMNS
+		local tile =
+			newTile(panel, pad + column * (at.tile + GAP), gridY + line * (at.tile + GAP), at.tile)
+		tiles[i] = tile
+		Ui.onTap(tile.box, function()
+			local item = entries[(page - 1) * at.rows * COLUMNS + i]
+			if item then
+				choose(item)
 			end
 		end)
-		chip = { frame = b, text = label(b, 0.06, 0.12, 0.88, 0.76), set = nil }
-		chips[i] = chip
 	end
-	main = button(panel, 0.58, 0.859, 0.4, TOUCH, mainAction)
-	mainText = label(main, 0.06, 0.25, 0.88, 0.5)
+
+	local bar = Ui.box(panel, pad, h - barH - pad * 0.6, at.bagW - pad * 2, barH, Ui.NIGHT)
+	bar.frame.BackgroundTransparency = 0.4
+	Ui.round(bar.frame, 0.5)
+	local countX = barH * 0.35
+	if not at.compact then
+		Ui.icon(bar, barH * 0.5, barH / 2, barH * 0.4, "grade", DIM)
+		countX = barH * 0.85
+	end
+	countText = Ui.write(bar, countX, barH * 0.3, bar.w * 0.15, barH * 0.4, "", WHITE, LEFT)
+	local mainW = bar.w * (if at.compact then 0.4 else 0.42)
+	mainBox = Ui.capsule(bar, bar.w - mainW, 0, mainW, barH, "", true, mainAction)
+	mainText =
+		Ui.write(mainBox, barH * 0.3, barH * 0.29, mainW - barH * 0.6, barH * 0.42, "", WHITE)
+	local x = bar.w - mainW - barH * 2 - bar.w * 0.12
+	for _, side in { -1, 1 } do
+		local arrow = Ui.box(bar, if side < 0 then x else bar.w - mainW - barH, 0, barH, barH)
+		Ui.icon(
+			arrow,
+			barH / 2,
+			barH / 2,
+			barH * 0.4,
+			if side < 0 then "antes" else "depois",
+			WHITE
+		)
+		Ui.onTap(arrow, function()
+			turn(side)
+		end)
+	end
+	pageText = Ui.write(bar, x + barH, barH * 0.3, bar.w * 0.12, barH * 0.4, "", DIM)
+end
+
+local function build(target: ScreenGui)
+	at = measure()
+	local back = Ui.frame(target, UDim2.new(), UDim2.fromScale(1, 1), Ui.NIGHT)
+	back.BackgroundTransparency = 1
+	back.Active = true
+	root = back
+	local all = Ui.whole(back)
+	local leftW = at.slots.x + at.slots.w - at.window.x
+	local names = { "Equipamento", "Visual" }
+	local function onTab(i: number)
+		show(i == 2, filter, only)
+	end
+
+	if at.compact then
+		local y = at.top + TOUCH + 6
+		pickTab = Ui.tabs(all, at.window.x, at.top, leftW, TOUCH, names, onTab)
+		buildSlots(all, y, 13, 6)
+		buildBag(all, 0, y - at.top, TOUCH, 1)
+	else
+		local k = at.tile / 54
+		local head = Ui.panel(all, at.window.x, at.top, leftW, 112 * k)
+		Ui.heading(head, 14 * k, 10 * k, 46 * k, "pessoa", "Personagem")
+		pickTab = Ui.tabs(head, 14 * k, 64 * k, leftW - 28 * k, 38 * k, names, onTab)
+		buildSlots(all, at.top + 120 * k, 16 * k, 14 * k)
+		buildBag(all, 70 * k, 120 * k, 44 * k, k)
+	end
+
+	-- janela da Lia: só a moldura, para ela ficar limpa
+	local y = if at.compact then at.top + TOUCH + 6 else at.top + 120 * (at.tile / 54)
+	local window = Ui.box(all, at.window.x, y, at.window.w - 6, at.bottom - y)
+	Ui.brackets(window)
+	local r = if at.compact then 20 else 28 * (at.tile / 54)
+	local plate = Ui.box(window, 10, window.h - r * 2 - 10, window.w - 20, r * 2)
+	local s = save
+	if s then
+		Ui.hexBadge(plate, r, r, r, CYAN, tostring(s.level))
+	end
+	local nameX = if s then r * 2.2 else 0
+	local sheet = Outfits.CHARACTERS[who]
+	local name = Ui.write(
+		plate,
+		nameX,
+		r * 0.42,
+		plate.w - nameX,
+		r * 0.62,
+		if sheet then sheet.name else "",
+		WHITE,
+		LEFT
+	)
+	local class = Ui.write(plate, nameX, r * 1.1, plate.w - nameX, r * 0.46, "Arqueira", CYAN, LEFT)
+	Ui.outline(name, Ui.NIGHT, 2)
+	Ui.outline(class, Ui.NIGHT, 2)
+
+	infoBox = Ui.box(all, at.info.x, at.info.y, at.info.w, at.info.h)
 end
 
 -- --------------------------------------------------------------- interface
 
+-- Teclado e controle: setas escolhem, Z ou A equipa, B ou Backspace fecha.
+local MOVES: { [Enum.KeyCode]: number } = {
+	[Enum.KeyCode.Left] = -1,
+	[Enum.KeyCode.DPadLeft] = -1,
+	[Enum.KeyCode.Right] = 1,
+	[Enum.KeyCode.DPadRight] = 1,
+	[Enum.KeyCode.Up] = -COLUMNS,
+	[Enum.KeyCode.DPadUp] = -COLUMNS,
+	[Enum.KeyCode.Down] = COLUMNS,
+	[Enum.KeyCode.DPadDown] = COLUMNS,
+}
+
+local function move(by: number)
+	if #entries == 0 then
+		return
+	end
+	local from = if chosen then table.find(entries, chosen) else nil
+	local index = if from then math.clamp(from + by, 1, #entries) else 1
+	chosen = entries[index]
+	page = (index - 1) // (at.rows * COLUMNS) + 1
+	refresh()
+end
+
+local function onKey(key: Enum.KeyCode)
+	if key == Enum.KeyCode.Backspace or key == Enum.KeyCode.ButtonB then
+		Wardrobe.close()
+	elseif MOVES[key] then
+		move(MOVES[key])
+	elseif key == Enum.KeyCode.ButtonL1 or key == Enum.KeyCode.ButtonR1 then
+		show(not look, filter, only)
+	elseif key == Enum.KeyCode.ButtonY then
+		mainAction()
+	elseif key == Enum.KeyCode.Z or key == Enum.KeyCode.Return or key == Enum.KeyCode.ButtonA then
+		if chosen then
+			use(chosen)
+		end
+	end
+end
+
 function Wardrobe.start(onChange: (Outfits.Outfit) -> ())
 	changed = onChange
-	local screen = Instance.new("ScreenGui")
-	screen.Name = "Wardrobe"
-	screen.IgnoreGuiInset = true
-	screen.ResetOnSpawn = false
-	gui = frame(screen, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), INK)
-	gui.BackgroundTransparency = 1
-	gui.Visible = false
-	build()
-	screen.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-
+	screen = Ui.screen("Wardrobe")
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-		local key = input.KeyCode
-		if
-			gui.Visible
-			and not processed
-			and (key == Enum.KeyCode.Backspace or key == Enum.KeyCode.ButtonB)
-		then
-			Wardrobe.close()
+		if root and not processed then
+			onKey(input.KeyCode)
 		end
 	end)
 end
 
-function Wardrobe.open(newBag: Loot.Bag, character: string)
-	bag, who = newBag, character
+-- newSave é opcional: com ele aparecem o nível e o total de cada atributo.
+function Wardrobe.open(newBag: Loot.Bag, character: string, newSave: Progress.Save?)
+	assert(screen, "Wardrobe.start vem antes")
+	bag, who, save = newBag, character, newSave
 	Hud.setVisible(false)
-	gui.Visible = true
-	-- abre onde há algo melhor para vestir
-	local first = Outfits.SLOTS[1]
-	for i = #slotButtons, 1, -1 do
-		if hasBetter(slotButtons[i].slot) then
-			first = slotButtons[i].slot
-		end
+	if root then
+		root:Destroy()
 	end
-	show(false, first)
+	build(screen)
+	-- escurece só o cenário: a Lia fica na frente, nítida
+	local p = veil or Ui.veil()
+	veil = p
+	Ui.showVeil(p, Ui.NIGHT, 0.3)
+	show(false, 1, nil)
 	changed(Wardrobe.outfit(bag, who))
 end
 
 function Wardrobe.close()
-	if gui.Visible then
-		gui.Visible = false
+	if root then
+		root:Destroy()
+		root = nil
+		if veil then
+			Ui.showVeil(veil, nil, 0)
+		end
 		Hud.setVisible(true)
 		Controls.clear() -- o toque que fechou não vira tiro
 	end
 end
 
 function Wardrobe.isOpen(): boolean
-	return gui.Visible
+	return root ~= nil
 end
 
 return Wardrobe

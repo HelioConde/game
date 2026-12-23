@@ -333,8 +333,9 @@ end
 local function openWardrobe()
 	Gate.close()
 	Result.close()
-	CameraRig.portrait(true)
-	Wardrobe.open(bag, "lia")
+	Wardrobe.open(bag, "lia", save)
+	local at, high, lift = Wardrobe.framing()
+	CameraRig.portrait(true, at, high, lift)
 end
 
 local function row(c: Missions.Challenge, claimed: boolean): Ui.Mission

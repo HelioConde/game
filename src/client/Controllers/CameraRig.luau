@@ -17,7 +17,7 @@ local MAX_WIDTH = 78 -- não mostra além da sala (80 studs)
 local LOOK, LOOK_SPEED = 4.5, 2.2 -- mostra mais o lado para onde o herói corre
 local FOLLOW_X, FOLLOW_Y = 9, 4
 local RISE_FROM, RISE, RISE_MAX = 8, 0.45, 4 -- só sobe quando o herói está no alto
-local CLOSE_HEIGHT, CLOSE_AT = 10, 0.19 -- retrato: aproxima e deixa o herói à esquerda da tela
+local CLOSE_HEIGHT, CLOSE_AT, CLOSE_LIFT = 10, 0.19, 3 -- retrato: aproxima e deixa o herói à esquerda da tela
 local SHAKE, SHAKE_DECAY, SHAKE_MAX = 0.4, 7, 3
 
 local CameraRig = {}
@@ -29,6 +29,9 @@ local posX, goalX = 0, 0
 local posY, goalY = 0, 0
 local shake, clock = 0, 0
 local portrait, zoom = false, 0
+local closeAt, closeHigh, closeLift = CLOSE_AT, CLOSE_HEIGHT, CLOSE_LIFT
+local shot: { x: number, y: number, height: number }? = nil -- enquadramento fixo
+local closeX, closeY, closeH = 0, 0, CLOSE_HEIGHT -- o último enquadramento de perto
 local wantScale, scale = 1, 1
 
 -- Persegue um alvo que andou de `from` até `to` neste quadro. A conta é exata:
@@ -46,13 +49,29 @@ function CameraRig.reset(x: number)
 end
 
 -- Aproxima no herói (tela de armadura), sem girar a câmera.
-function CameraRig.portrait(on: boolean)
+-- `at`: onde ele fica na largura da tela (0 a 1); `high`: altura visível em studs;
+-- `lift`: altura do centro da imagem.
+function CameraRig.portrait(on: boolean, at: number?, high: number?, lift: number?)
 	portrait = on
+	if on then
+		closeAt, closeHigh = at or CLOSE_AT, high or CLOSE_HEIGHT
+		closeLift = lift or CLOSE_LIFT
+	end
+end
+
+-- Enquadramento fixo: meio da tela em (x, y) e `height` studs de altura. Serve para a
+-- tela de entrada, a apresentação do chefe e a pose de vitória. Sem nada, volta.
+-- `cut` corta direto, sem deslizar.
+function CameraRig.focus(x: number?, y: number?, height: number?, cut: boolean?)
+	shot = if x and y and height then { x = x, y = y, height = height } else nil
+	if cut then
+		zoom = if shot or portrait then 1 else 0
+	end
 end
 
 -- Um passo por "clique" da rodinha: positivo aproxima, negativo afasta.
 function CameraRig.scroll(steps: number)
-	if not portrait then
+	if not portrait and not shot then
 		wantScale = math.clamp(wantScale - steps * ZOOM_STEP, ZOOM_MIN, ZOOM_MAX)
 	end
 end
@@ -104,11 +123,16 @@ function CameraRig.update(x: number, y: number, left: number, right: number, dt:
 	local sx = (math.sin(clock * 71) + math.sin(clock * 113 + 1)) / 2 * size
 	local sy = (math.sin(clock * 89 + 2) + math.sin(clock * 131)) / 2 * size
 
-	zoom += ((if portrait then 1 else 0) - zoom) * (1 - math.exp(-10 * dt))
-	local close = CLOSE_HEIGHT * aspect
-	local viewX = posX + (x + (0.5 - CLOSE_AT) * close - posX) * zoom
-	local viewY = posY + (y + 3 - posY) * zoom
-	local seen = height + (CLOSE_HEIGHT - height) * zoom
+	zoom += ((if portrait or shot then 1 else 0) - zoom) * (1 - math.exp(-10 * dt))
+	if shot then
+		closeX, closeY, closeH = shot.x, shot.y, shot.height
+	elseif portrait then
+		closeX = x + (0.5 - closeAt) * closeHigh * aspect
+		closeY, closeH = y + closeLift, closeHigh
+	end
+	local viewX = posX + (closeX - posX) * zoom
+	local viewY = posY + (closeY - posY) * zoom
+	local seen = height + (closeH - height) * zoom
 
 	local distance = seen / 2 / math.tan(math.rad(FOV / 2))
 	camera.CameraType = Enum.CameraType.Scriptable

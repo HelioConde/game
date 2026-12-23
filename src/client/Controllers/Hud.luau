@@ -29,7 +29,6 @@ local SKIN = Color3.fromRGB(255, 220, 190)
 local frame, round, outline, label = Ui.frame, Ui.round, Ui.outline, Ui.label
 local TOPBAR = 60 -- pixels ocupados pelos botões do próprio Roblox, no canto esquerdo
 local MID = Ui.MID
-local VEIL_Z = -5.1 -- atrás do chão e dos bonecos, na frente de portais e árvores
 local HINT_H = 0.075 -- altura da faixa de dica, em alturas de tela
 local NOTICE_TIME = 0.8
 local IDLE = 0.5 -- transparência do botão de toque solto
@@ -534,20 +533,6 @@ function Hud.rank(letter: string, progress: number)
 	rankFill.Size = UDim2.fromScale(math.clamp(progress, 0, 1), 1)
 end
 
-local function newVeil(): Part
-	local p = Instance.new("Part")
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = false
-	p.Material = Enum.Material.Neon
-	p.Size = Vector3.new(300, 200, 0.1)
-	p.Transparency = 1
-	p.Parent = Workspace
-	return p
-end
-
 -- Especial congelando a luta: um véu colorido entre o cenário e os bonecos, que
 -- ficam nítidos. nil tira. Pode chamar todo quadro: só age quando a cor muda.
 function Hud.freeze(color: Color3?)
@@ -555,16 +540,9 @@ function Hud.freeze(color: Color3?)
 		return
 	end
 	frozen = color
-	local p = veil or newVeil()
+	local p = veil or Ui.veil()
 	veil = p
-	if color then
-		local at = Workspace.CurrentCamera.CFrame.Position
-		p.CFrame = CFrame.new(at.X, at.Y, VEIL_Z)
-		p.Color = color:Lerp(INK, 0.55)
-	end
-	Ui.tween(p, if color then 0.06 else 0.18, Enum.EasingStyle.Quad, {
-		Transparency = if color then 0.2 else 1,
-	})
+	Ui.showVeil(p, if color then color:Lerp(INK, 0.55) else nil, 0.2)
 end
 
 function Hud.callout(text: string, color: Color3?)
