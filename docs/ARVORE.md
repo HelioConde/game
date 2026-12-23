@@ -24,36 +24,53 @@ Fontes: dados da arqueira no estudo do dono (versão Classic) e [wiki](https://g
 | Refazer pago | **Sempre grátis**, para a pessoa experimentar |
 | Habilidades deles | **Todas originais**, sobre o Eco ([HABILIDADES.md](HABILIDADES.md)) |
 
-## A árvore da Lia: três abas (custo em pontos; nível mínimo)
-O dono lembrou que a árvore tinha **up de habilidade, up de combo e up de passiva**. Os dados confirmam: combo, pulo, corrida e golpe de perto têm níveis, e há passivas de velocidade, mana e dano (esta em 3 níveis, custando 1, 2 e 3).
+## A árvore da Lia, versão 3 (pedido do dono: 4 ups em cada, limite e composições)
+**Regras**
+- São 18 itens: 9 habilidades, 4 golpes de combo e 5 passivas. **Cada um tem 4 ups.**
+- Custo dos ups: 1, 1, 2 e 2 pontos (6 por item). Habilidade que não vem de graça custa mais 1 para abrir.
+- Tudo custa **114**. O limite é **40** (2 por nível, até o nível 21): dá para levar ao máximo uns 6 dos 18.
+- O **up 4 muda o jeito da habilidade**, não é só número.
+- Leva 1 habilidade por barra para a luta. **3 composições salvas**, para trocar antes de entrar. Refazer é grátis.
 
-### Aba 1: Habilidades (leva uma por barra)
-| Barra | De graça | Caminho A | Caminho B |
-|---|---|---|---|
-| 1 | **Refrão**: repete os últimos golpes em quem tem notas | **Cânone** (1, nv 4) → II (2, nv 10): repete duas vezes, mais fraco | **Contratempo** (1, nv 6) → II (2, nv 12): junta todas as notas num golpe só |
-| 2 | **Vai e Volta**: onda que vai e traz os marcados | **Redemoinho** (1, nv 5) → II (2, nv 11): para no meio e segura todos | **Ricochete** (1, nv 7) → II (2, nv 13): bate nas paredes e volta mais forte |
-| 3 | **Coro da Floresta**: cada marcado solta uma onda | **Solo** (2, nv 9) → II (3, nv 16): todas as vozes num monstro só | **Silêncio** (2, nv 9) → II (3, nv 16): por 3 s ninguém ataca e todo golpe marca |
+### Habilidades
+| Barra | Habilidade | Up 1 | Up 2 | Up 3 | Up 4 (virada) |
+|---|---|---|---|---|---|
+| 1 | **Refrão** (grátis) | mais dano | repete 1 golpe a mais | volta mais rápido | quem morre passa as notas ao vizinho |
+| 1 | **Cânone** | mais dano | alcança mais longe | a 2ª repetição não enfraquece | 3ª repetição |
+| 1 | **Contratempo** | mais dano por nota | quebra armadura | com 5 notas, atordoa | com 5 notas, devolve meia barra |
+| 2 | **Vai e Volta** (grátis) | mais dano | onda alta, pega quem está no ar | traz também quem não tem nota | na volta, marca 2 |
+| 2 | **Redemoinho** | segura mais tempo | puxa de mais longe | machuca enquanto gira | estoura no fim |
+| 2 | **Ricochete** | mais dano | 1 batida a mais | mais rápida | cada batida marca |
+| 3 | **Coro da Floresta** (grátis) | mais dano | ondas maiores | quem é tocado ganha nota | 2ª leva de ondas |
+| 3 | **Solo** | mais dano | sai mais rápido | mais dano em quem tem pouca vida | o dano que sobra passa aos outros |
+| 3 | **Silêncio** | dura mais | Lia corre mais durante | o chefe também fica lento | acaba num estrondo por nota |
 
-### Aba 2: Combo (melhora o que ela já faz)
-| Golpe | De graça | Nível I | Nível II |
-|---|---|---|---|
-| Arco | 5 tiros | **Sexta Nota** (1, nv 3): mais um tiro, que marca 2 | **Compasso Cheio** (2, nv 9): o último vira um acorde e marca todos perto |
-| No ar | 3 tiros | **Quarto Tempo** (1, nv 5): mais um tiro | **Nota Suspensa** (2, nv 11): o último empurra ela para cima |
-| Correndo | Chute deslizante | **Passo em Falso** (1, nv 6): deixa uma cópia de som que chama os monstros | **Estalo** (2, nv 12): a cópia estoura e marca |
-| De perto | Chute | **Golpe de Arco** (1, nv 4): bate com o arco e empurra | **Vibração** (2, nv 10): quem é empurrado passa a nota ao encostar em outro |
+### Combo
+| Golpe | Up 1 | Up 2 | Up 3 | Up 4 (virada) |
+|---|---|---|---|---|
+| **Arco** | mais dano | 6º tiro | o último marca 2 | o último marca todos perto |
+| **No ar** | mais 1 tiro | mais dano | o último empurra ela para cima | ao cair, solta onda no chão |
+| **Correndo** | deixa uma cópia de som | a cópia dura mais | a cópia estoura | o estouro marca 2 |
+| **De perto** | empurra mais | mais dano | a nota passa para quem encostar | quem bate na parede fica tonto |
 
-### Aba 3: Passivas (sempre ligadas; níveis I, II e III custam 1, 2 e 3)
-| Passiva | I | II | III |
-|---|---|---|---|
-| **Fôlego** | mana enche 8% mais rápido | 16% | 24% |
-| **Pés Leves** | corre 4% mais rápido | 8% | 12% |
-| **Afinação** | notas duram mais 1 s | mais 2 s | cabem 6 notas |
-| **Ouvido Apurado** | esquiva perfeita um pouco mais fácil | e marca 3 | e devolve meia barra |
-| **Raiz Forte** | 5% mais vida | 10% | 15% |
+### Passivas
+| Passiva | Up 1 | Up 2 | Up 3 | Up 4 |
+|---|---|---|---|---|
+| **Fôlego** (mana) | +6% | +12% | +18% | +24% |
+| **Pés Leves** (velocidade) | +3% | +6% | +9% | +12% |
+| **Afinação** (notas) | +1 s | +2 s | +3 s | cabem 6 notas |
+| **Ouvido Apurado** (esquiva) | mais fácil | mais fácil ainda | perfeita marca 3 | perfeita devolve meia barra |
+| **Raiz Forte** (vida) | +4% | +8% | +12% | +16% |
 
-### Pontos
-Habilidades 22 + combo 12 + passivas 30 = **64**. Limite de **35**, com 2 por nível, chega no nível 19. A proporção é parecida com a do Grand Chase (53 para 35), então também obriga a escolher.
-Refazer é sempre grátis. Os valores são ponto de partida e mudam com os testes.
+### Composições de exemplo (40 pontos)
+| Composição | Leva | Joga assim |
+|---|---|---|
+| **Maestrina** | Cânone, Redemoinho, Coro | junta todos e estoura o grupo |
+| **Solista** | Contratempo, Ricochete, Solo | enche 5 notas num só; caça chefe |
+| **Fantasma** | Refrão, Vai e Volta, Silêncio | esquiva muito e deixa o eco lutar |
+| **Metrônomo** | Refrão, Ricochete, Coro, com combo e ar no máximo | atira sem parar e quase não usa especial |
+
+Todos os valores são ponto de partida. O teste de equilíbrio compara as 4: nenhuma pode ser sempre a melhor.
 
 ## O que falta decidir ou testar
 - As passivas não podem virar obrigação: se todo mundo pega a mesma, ela está forte demais.
