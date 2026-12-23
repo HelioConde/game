@@ -123,27 +123,6 @@ function Ui.isTap(input: InputObject): boolean
 		and input.UserInputState ~= Enum.UserInputState.Change -- dedo só passando por cima
 end
 
-function Ui.button(
-	parent: Instance,
-	pos: UDim2,
-	size: UDim2,
-	color: Color3,
-	text: string,
-	onTap: () -> ()
-): (Frame, TextLabel)
-	local b = Ui.frame(parent, pos, size, color)
-	b.Active = true
-	Ui.round(b, 0.25)
-	Ui.outline(b, Ui.INK, 3)
-	local l = Ui.label(b, UDim2.fromScale(0.06, 0.2), UDim2.fromScale(0.88, 0.6), text, Ui.WHITE)
-	b.InputBegan:Connect(function(input: InputObject)
-		if Ui.isTap(input) then
-			onTap()
-		end
-	end)
-	return b, l
-end
-
 function Ui.tween(
 	what: Instance,
 	time: number,
@@ -218,19 +197,6 @@ end
 function Ui.fit(): number
 	local view = Workspace.CurrentCamera.ViewportSize
 	return math.min(1, view.X / math.max(1, view.Y) / 1.75)
-end
-
--- Fundo escuro e ficha central das telas de antes e depois da partida.
-function Ui.sheet(screen: ScreenGui): (Frame, Frame)
-	local back = Ui.frame(screen, UDim2.new(), UDim2.fromScale(1, 1), Ui.INK)
-	back.BackgroundTransparency = 0.45
-	back.Active = true
-	local k = Ui.fit()
-	local sheet = Ui.centered(back, 0.5, 1.66 * k, 0.94 * k, Ui.INK)
-	sheet.BackgroundTransparency = 0.06
-	Ui.round(sheet, 0.04)
-	Ui.outline(sheet, Ui.ORANGE, 3)
-	return back, sheet
 end
 
 function Ui.clock(t: number): string
@@ -429,6 +395,14 @@ function Ui.tabs(
 	track.frame.BackgroundTransparency = 0.35
 	Ui.round(track.frame, 0.5)
 	local each = w / #names
+	-- a mesma letra em todas: quem manda é o nome mais comprido
+	local longest = 1
+	for _, name in names do
+		if string.sub(name, 1, 1) ~= "#" then
+			longest = math.max(longest, utf8.len(name) or #name)
+		end
+	end
+	local size = math.min(h * 0.42, (each - h * 0.36) / (longest * 0.64))
 	local pills: { Box } = {}
 	for i, name in names do
 		local pill = Ui.box(track, (i - 1) * each, 0, each, h, Ui.VIVID)
@@ -436,7 +410,7 @@ function Ui.tabs(
 		if string.sub(name, 1, 1) == "#" then
 			Ui.icon(pill, each / 2, h / 2, h * 0.56, string.sub(name, 2), Ui.WHITE)
 		else
-			Ui.write(pill, h * 0.3, h * 0.29, each - h * 0.6, h * 0.42, name, Ui.WHITE)
+			Ui.write(pill, h * 0.15, (h - size) / 2, each - h * 0.3, size, name, Ui.WHITE)
 		end
 		Ui.onTap(pill, function()
 			onPick(i)

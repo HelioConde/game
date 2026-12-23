@@ -82,6 +82,7 @@ local mainBox: Ui.Box
 local mainText: TextLabel
 local pickTab: (number) -> ()
 local pickFilter: (number) -> ()
+local filterBox: Frame -- some na Coleção e nos Títulos
 
 local changed: (Outfits.Outfit) -> () = function() end
 local bag: Loot.Bag = Loot.newBag()
@@ -772,17 +773,12 @@ local function buildBag(all: Ui.Box, headY: number, gridY: number, barH: number,
 	for _, group in GROUPS do
 		table.insert(names, "#" .. group.icon)
 	end
-	pickFilter = Ui.tabs(
-		panel,
-		if at.compact then 0 else pad,
-		headY,
-		filterW,
-		if at.compact then TOUCH else 38 * k,
-		names,
-		function(i)
-			show(look, i, nil)
-		end
-	)
+	local filterH = if at.compact then TOUCH else 38 * k
+	local holder = Ui.box(panel, if at.compact then 0 else pad, headY, filterW, filterH)
+	filterBox = holder.frame
+	pickFilter = Ui.tabs(holder, 0, 0, filterW, filterH, names, function(i)
+		show(look, i, nil)
+	end)
 	Ui.close(
 		panel,
 		at.bagW - closeSize - (if at.compact then 0 else 8 * k),
@@ -843,6 +839,7 @@ function drawAlbum()
 		albumBox:Destroy()
 		albumBox = nil
 	end
+	filterBox.Visible = true
 	local data, actions, back = album, albumOn, root
 	if tab < 3 or not data or not actions or not back then
 		return
@@ -851,9 +848,10 @@ function drawAlbum()
 	local tap = if at.compact then TOUCH else 0
 	local x = if at.compact then at.slots.x else at.info.x
 	local y = if at.compact then at.top + TOUCH + 6 else at.top
-	local panel = Ui.panel(Ui.whole(back), x, y, at.bagX + at.bagW - x, at.bottom - y, 0.03)
+	local panel = Ui.panel(Ui.whole(back), x, y, at.bagX + at.bagW - x, at.bottom - y, 0)
 	panel.frame.Active = true -- o que ficou embaixo não recebe o toque
 	albumBox = panel.frame
+	filterBox.Visible = false
 	local pad = if at.compact then 12 else 24 * k
 	local top = pad
 	if not at.compact then

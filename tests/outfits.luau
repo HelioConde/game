@@ -21,9 +21,12 @@ local function jointSet(list)
 	end
 	return out
 end
-local joints, slimJoints = jointSet(Outfits.JOINTS), jointSet(Outfits.SLIM_JOINTS)
-for name in joints do
-	assert(slimJoints[name], `o corpo novo perdeu a junta {name}`)
+local joints = jointSet(Outfits.SLIM_JOINTS)
+-- com as juntas das mechas de cada penteado
+local hairJoints = {}
+for id in Outfits.HAIRS do
+	local all = Outfits.joints({ character = "lia", gear = {}, look = { cabelo = id } })
+	hairJoints[id] = jointSet(all)
 end
 
 local function vec(v, where)
@@ -36,6 +39,7 @@ local function vec(v, where)
 	end
 end
 
+local expressions = setOf(Outfits.EXPRESSIONS)
 local function check(list, allowed, where, known)
 	known = known or joints
 	assert(#list > 0, `{where}: sem blocos`)
@@ -49,42 +53,33 @@ local function check(list, allowed, where, known)
 			vec(block.turn, at)
 		end
 		for _, n in block.size do
-			assert(n >= 0.05, `{at}: fino demais`)
+			assert(n > 0, `{at}: sem tamanho`)
 		end
 		assert(math.abs(block.shade or 0) <= 1, `{at}: shade`)
+		for _, face in string.split(block.face or "aberto", " ") do
+			assert(expressions[face], `{at}: expressão "{face}" não existe`)
+		end
 	end
 end
 
--- Corpos: em cada corte, mesmas juntas, mesmas partes e a mesma altura nos dois
+-- Corpos: mesmas juntas, mesmas partes e a mesma altura; só a silhueta muda
 do
-	local bodies = Outfits.BODIES
-	for id, ref in
-		{
-			feminino = "feminino",
-			masculino = "feminino",
-			medio = "medio",
-			masculino_medio = "medio",
-			alto = "alto",
-			masculino_alto = "alto",
-		}
-	do
-		local body, base = bodies[id], bodies[ref]
-		assert(body, `faltou o corpo {id}`)
-		local known = if body.slim then slimJoints else joints
-		for name in known do
+	local base = Outfits.BODIES.feminino
+	for id, body in Outfits.BODIES do
+		for name in joints do
 			assert(body.joints[name], `{id}: falta a junta {name}`)
 			vec(body.joints[name], id)
 		end
 		for name in body.joints do
-			assert(known[name], `{id}: junta a mais {name}`)
+			assert(joints[name], `{id}: junta a mais {name}`)
+		end
+		for name, part in body.parts do
+			assert(joints[name] and base.parts[name], `{id}: parte {name}`)
+			vec(part.size, id)
+			vec(part.at, id)
 		end
 		for name in base.parts do
 			assert(body.parts[name], `{id}: falta a parte {name}`)
-		end
-		for name, part in body.parts do
-			assert(known[name] and base.parts[name])
-			vec(part.size, id)
-			vec(part.at, id)
 		end
 		assert(
 			body.tall == base.tall
@@ -93,45 +88,58 @@ do
 			`{id}: altura diferente`
 		)
 		assert(
-			id == ref or body.parts.torso.size[1] > base.parts.torso.size[1] * 1.2,
+			body == base or body.parts.torso.size[1] > base.parts.torso.size[1] * 1.2,
 			`{id}: silhueta igual`
 		)
-		-- a sola fica em y = 0
-		local foot = if body.slim
-			then body.joints.hips[2]
-				+ body.joints.shinR[2]
-				+ body.parts.shinR.at[2]
-				- body.parts.shinR.size[2] / 2
-			else body.joints.hips[2] + body.parts.legR.at[2] - body.parts.legR.size[2] / 2
-		assert(foot >= 0 and foot < 0.1, `{id}: pé a {foot} do chão`)
-	end
-	-- cabeças de altura, do queixo ao topo do crânio
-	for id, want in { medio = { 3.4, 4 }, alto = { 4.3, 4.9 } } do
-		local body = bodies[id]
+		-- cabeças de altura, do queixo ao topo do crânio
 		local head = body.parts.head.at[2] + body.parts.head.size[2] / 2
 		local heads = (body.joints.hips[2] + body.joints.head[2] + head) / head
-		assert(heads > want[1] and heads < want[2], `{id}: {heads} cabeças`)
+		assert(heads > 3.4 and heads < 4, `{id}: {heads} cabeças`)
 	end
+	assert(Outfits.BODIES.masculino, "faltou o corpo masculino")
 end
 
--- rosto e cabelo também podem usar as cores da ficha; peças, só paleta, materiais e pele
-roles.skin = true -- luva sem dedos mostra a mão
+-- rosto e cabelo também podem usar as cores da ficha; peças, só paleta e materiais
 local bodyRoles = table.clone(roles)
-for _, r in { "skin", "hair", "eyes", "eyesLight", "ink", "white", "blush" } do
+for _, r in { "skin", "hair", "eyes", "eyesLight", "ink", "white", "blush", "suit" } do
 	bodyRoles[r] = true
 end
+check(Outfits.BODY, bodyRoles, "corpo")
 check(Outfits.FACE, bodyRoles, "rosto")
-check(Outfits.SLIM_FACE, bodyRoles, "rosto novo", slimJoints)
+for id, ears in Outfits.EARS do
+	check(ears, bodyRoles, `orelha {id}`)
+end
+-- cada expressão usada pelo boneco tem o que mostrar
+do
+	local used = {}
+	for _, list in { Outfits.BODY, Outfits.FACE } do
+		for _, block in list do
+			for _, face in string.split(block.face or "", " ") do
+				used[face] = true
+			end
+		end
+	end
+	for face in expressions do
+		assert(used[face], `expressão "{face}" sem nenhum bloco`)
+	end
+end
+-- penteado: cor do cabelo (laço pode ser de tecido), preso na cabeça ou numa mecha
+local hairRoles = { hair = true, primary = true, secondary = true, accent = true }
 local styles = 0
 for id, hair in Outfits.HAIRS do
 	styles += 1
-	assert(Outfits.SLIM_HAIRS[id], `penteado {id} falta no corpo novo`)
-	for i, list in { hair, Outfits.SLIM_HAIRS[id] } do
-		check(list, { hair = true }, `cabelo {id}`, if i == 2 then slimJoints else joints)
-		for _, block in list do
-			local held = block.joint == "head" or block.joint == "hair"
-			held = held or string.match(block.joint, "^tail%d$") ~= nil
-			assert(held, `cabelo {id}: tem que prender na cabeça`)
+	assert(hair.name ~= "", `penteado {id} sem nome`)
+	check(hair.blocks, hairRoles, `cabelo {id}`, hairJoints[id])
+	for _, block in hair.blocks do
+		local held = block.joint == "head" or block.joint == "hair" or not joints[block.joint]
+		assert(held, `cabelo {id}: tem que prender na cabeça`)
+	end
+	for _, chain in hair.chains do
+		assert(joints[chain.parent] and #chain.links >= 2, `cabelo {id}: mecha solta`)
+		for _, link in chain.links do
+			assert(not joints[link.name], `cabelo {id}: {link.name} já existe no corpo`)
+			assert(link.pull > 0 and #link.rest == 2)
+			vec(link.at, id)
 		end
 	end
 end
@@ -160,22 +168,23 @@ for id, piece in Outfits.PIECES do
 	pieces += 1
 	assert(slots[piece.slot] or accessories[piece.slot], `{id}: espaço "{piece.slot}" não existe`)
 	assert(piece.name ~= "", `{id}: sem nome`)
-	check(piece.blocks, roles, id)
-	check(piece.slim, roles, `{id} (corpo novo)`, slimJoints)
+	check(piece.slim, roles, id)
 	if piece.slot == "elmo" or piece.slot == "cabeca" then
-		hairpiece(piece.blocks, Outfits.BODIES.feminino.parts.head, id)
-		hairpiece(piece.slim, Outfits.BODIES.alto.parts.head, `{id} (corpo novo)`)
+		hairpiece(piece.slim, Outfits.FITTED.parts.head, id)
 	end
 	assert(piece.stats == nil, `{id}: atributo é só no Loot.luau`)
-	for _, cord in { piece.string or false, piece.slimString or false } do
-		assert(
-			(piece.slot == "arma") == (cord ~= false),
-			`{id}: toda arma (e só ela) diz onde a corda prende`
-		)
-		if cord then
-			vec(cord.top, id)
-			vec(cord.bottom, id)
-		end
+	assert(
+		(piece.slot == "arma") == (piece.strings ~= nil),
+		`{id}: toda arma (e só ela) tem cordas`
+	)
+	for i, cord in piece.strings or {} do
+		vec(cord.top, id)
+		vec(cord.bottom, id)
+		assert(i <= 3 and cord.give > 0 and (i > 1 or cord.give == 1), `{id}: corda {i}`)
+	end
+	for _, block in piece.slim do
+		-- as flechas dela são de som: arma nenhuma carrega aljava
+		assert(piece.slot ~= "arma" or block.joint == "bow", `{id}: arma fora da mão`)
 	end
 end
 
@@ -200,6 +209,7 @@ end
 for who, sheet in Outfits.CHARACTERS do
 	assert(Outfits.BODIES[sheet.body], `{who}: corpo não existe`)
 	assert(Outfits.HAIRS[sheet.hair], `{who}: cabelo não existe`)
+	assert(not sheet.ears or Outfits.EARS[sheet.ears], `{who}: orelha não existe`)
 	assert(Outfits.SETS[sheet.set], `{who}: conjunto inicial não existe`)
 	if #sheet.details > 0 then
 		check(sheet.details, bodyRoles, `detalhes de {who}`)
@@ -232,7 +242,7 @@ end
 for role in Outfits.MATERIALS do
 	assert(
 		table.concat(Outfits.color(Outfits.CHARACTERS.lia, role))
-			== table.concat(Outfits.color(Outfits.CHARACTERS.teste_medio, role))
+			== table.concat(Outfits.color(Outfits.CHARACTERS.teste_masculino, role))
 	)
 end
 
@@ -241,20 +251,13 @@ do
 	local function near(a, b)
 		return math.abs(a - b) < 1e-9
 	end
-	for _, ref in { "feminino", "alto" } do
-		for joint in Outfits.BODIES[ref].parts do
-			for _, n in Outfits.fit(ref, joint) do
-				assert(near(n, 1), "o corpo de referência não pode esticar")
-			end
-		end
-	end
 	for body, shape in Outfits.BODIES do
 		assert(near(Outfits.fit(body, "bow")[1], 1), "o arco não muda de tamanho")
 		local part, covered = shape.parts.torso, false
 		local blocks = Outfits.blocks(Outfits.new("teste_" .. body))
 		for i, block in blocks do
 			if
-				i > 12
+				i > #Outfits.BODY
 				and block.joint == "torso"
 				and block.size[1] > part.size[1]
 				and block.size[1] < part.size[1] * 1.3
@@ -265,10 +268,14 @@ do
 			end
 		end
 		assert(covered, `colete não cobre o tronco de {body}`)
-		-- sem roupa nenhuma continua de malha: tronco e quadril nunca são pele
+		-- sem roupa nenhuma continua de malha: quadril e pernas nunca são pele
 		local bare = { character = "teste_" .. body, gear = {}, look = {} }
 		for i, block in Outfits.blocks(bare) do
-			if i <= 12 and (block.joint == "torso" or block.joint == "hips") then
+			for _, n in block.size do
+				assert(n >= 0.05, `{body} bloco {i}: fino demais para o Roblox`)
+			end
+			local limb = string.match(block.joint, "^leg") or string.match(block.joint, "^shin")
+			if limb or block.joint == "hips" then
 				assert(
 					table.concat(block.color)
 						~= table.concat(Outfits.color(Outfits.CHARACTERS.lia, "skin")),

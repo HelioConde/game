@@ -1,6 +1,6 @@
 --!strict
--- Bonecos provisórios de blocos: heroína, monstros e chefe. São poses, não
--- animação: o bastante para ler o aviso, o golpe e o impacto de longe.
+-- Bonecos de blocos: heroína, monstros e chefe. Tudo se mexe por conta, sem
+-- animação gravada: cada estado tem uma pose que persegue o alvo quadro a quadro.
 --
 -- Cada boneco é uma árvore de juntas; as poses só mexem nas juntas, então
 -- qualquer roupa de Outfits.luau se move igual. Ângulos em graus: num membro
@@ -32,9 +32,19 @@ export type View = {
 	charge: number,
 	blink: boolean,
 	aim: number?, -- Hero.aim (radianos, + = para cima); sem ele, usa o ângulo da pose
+	mood: string?, -- heroína: nil = em luta | "calmo" = passeio e menus | "vitoria"
 }
 
-type Block = { part: Part, joint: number, size: Vector3, offset: CFrame, flipped: CFrame }
+type Block = {
+	part: Part,
+	joint: number,
+	size: Vector3,
+	offset: CFrame,
+	flipped: CFrame,
+	signs: { string }?, -- só aparece com uma destas expressões
+	tucked: CFrame, -- quando não aparece, fica escondido dentro do corpo
+	hidden: boolean,
+}
 type Joint = {
 	parent: number,
 	pivot: CFrame,
@@ -45,15 +55,16 @@ type Joint = {
 	world: CFrame,
 }
 type Bar = { back: Part, fill: Part, parts: { BasePart }, frames: { CFrame }, hp: number }
--- Corda, flechas encaixadas e brilho da ponta. Ficam fora do contorno preto.
+type Cord = { top: Vector3, bottom: Vector3, give: number, parts: { Part } }
+-- Cordas da harpa, flechas de som e brilho da ponta. Ficam fora do contorno preto.
 type Bow = {
-	top: Vector3, -- onde a corda prende, na junta "bow"
-	bottom: Vector3,
-	cords: { Part },
-	arrows: { Part },
-	glow: Part,
 	parts: { BasePart },
 	frames: { CFrame },
+	cords: { Cord }, -- a primeira é a que ela puxa
+	strung: number, -- quantas o arco vestido tem
+	ring: number, -- 1..0: cordas vibrando depois de soltar
+	arrows: { Part },
+	glow: Part,
 	pull: number, -- 0 solta .. 1 toda puxada
 	drawn: number, -- último `pull` desenhado
 	count: number, -- flechas na corda
@@ -63,8 +74,18 @@ type Bow = {
 	shownLevel: number,
 }
 
--- Rabo de cavalo: pontos no mundo, da raiz à ponta
-type Tail = { at: { Vector3 }, vel: { Vector3 }, root: Vector3, ready: boolean }
+-- Mecha que balança: pontos no mundo, da raiz à ponta
+type Tail = {
+	parent: number, -- junta de onde sai
+	links: { number }, -- juntas dos elos
+	rest: { Vector3 }, -- x para fora, z para trás, por stud de queda
+	pull: { number },
+	long: { number },
+	at: { Vector3 },
+	vel: { Vector3 },
+	root: Vector3,
+	ready: boolean,
+}
 export type Doll = {
 	kind: string,
 	root: Folder,
@@ -97,16 +118,25 @@ export type Doll = {
 	lastY: number,
 	vx: number,
 	vy: number,
-	-- só o corpo novo (com joelhos) usa estes
-	slim: boolean,
+	-- só a heroína usa estes
 	hip: number, -- altura do quadril: tombos giram em volta dele
 	shin: number, -- do joelho à sola
-	tail: Tail?,
+	hair: string, -- penteado vestido
+	tails: { Tail },
 	step: number, -- fase da passada: anda junto com o chão, inclusive de ré
 	plant: boolean, -- pés no chão: a altura do quadril sai da dobra das pernas
 	planted: number, -- 0 solta .. 1 apoiada
 	hop: number, -- voo da corrida
+	signs: string, -- expressão de agora
+	mood: string?,
+	moodT: number, -- há quanto tempo está neste humor
+	act: string, -- estado e golpe de agora
+	actT: number, -- há quanto tempo, na tela: corre até com o mundo parado do especial
+	air: boolean,
+	land: number, -- 1 ao tocar o chão, cai até 0: amortece a aterrissagem
+	drift: number, -- velocidade atrasada: a diferença inclina o corpo ao sair e ao frear
 	flash: number,
+	hit: number, -- contorno vermelho depois de apanhar
 	ghost: boolean,
 }
 
@@ -117,20 +147,31 @@ local v3 = Vector3.new
 local INK = Color3.fromRGB(20, 16, 30)
 local WHITE = Color3.new(1, 1, 1)
 local DANGER = Color3.fromRGB(255, 30, 40)
+local SPECIAL = Color3.fromRGB(206, 246, 255) -- Lia durante um especial
+local HIT_TIME = 0.16
 local ONE = Vector3.one
 local ZERO = Vector3.zero
 
 local GLANCE = 22 -- a cabeça vira este tanto a mais que o corpo
 local MAX_ARROWS = 5
+local MAX_CORDS = 3
+local CORD = Color3.fromRGB(214, 250, 255)
+-- a flecha é som virando luz: mais clara e mais cheia a cada barra carregada
+local SOUND = {
+	[0] = Color3.fromRGB(120, 232, 246),
+	Color3.fromRGB(150, 242, 255),
+	Color3.fromRGB(255, 236, 140),
+	Color3.fromRGB(255, 190, 120),
+}
 local SOLE = { 0.3, -0.66 } -- calcanhar e ponta do pé
 local ARROW = 3.7 -- comprimento da flecha
 local PULL = 1.35 -- quanto a corda recua
 -- brilho da ponta: 0 = começando a carregar, depois um por barra cheia
 local GLOW = {
-	[0] = { size = 0.4, color = Color3.fromRGB(190, 240, 255) },
-	{ size = 0.7, color = Color3.fromRGB(110, 225, 255) },
-	{ size = 1.05, color = Color3.fromRGB(255, 220, 80) },
-	{ size = 1.45, color = Color3.fromRGB(255, 120, 60) },
+	[0] = { size = 0.35, color = Color3.fromRGB(190, 240, 255) },
+	{ size = 0.55, color = Color3.fromRGB(110, 225, 255) },
+	{ size = 0.8, color = Color3.fromRGB(255, 220, 80) },
+	{ size = 1.05, color = Color3.fromRGB(255, 120, 60) },
 }
 
 local function rgb(r: number, g: number, b: number): Color3
@@ -157,6 +198,11 @@ local function place(at: Vector3, turn: Vector3): (CFrame, CFrame)
 	local r = turn * math.rad(1)
 	return CFrame.new(at) * CFrame.Angles(r.X, r.Y, r.Z),
 		CFrame.new(-at.X, at.Y, at.Z) * CFrame.Angles(r.X, -r.Y, -r.Z)
+end
+
+-- Onde o bloco se esconde quando não aparece: mesmo giro, no meio da peça.
+local function tuck(offset: CFrame): CFrame
+	return offset.Rotation + v3(offset.X * 0.5, offset.Y, 0)
 end
 
 -- ---------------------------------------------------------------- montagem
@@ -509,17 +555,17 @@ local KINDS: { [string]: Kind } = {
 local BAR_W, BAR_H = 3, 0.42
 
 local function newBow(hidden: (Color3, Vector3) -> Part): Bow
-	local cream = rgb(255, 244, 200)
-	local cords, arrows = {}, {}
+	local cords: { Cord }, arrows: { Part } = {}, {}
 	local parts: { BasePart } = {}
 	local frames: { CFrame } = {}
-	for i = 1, 2 do
-		cords[i] = hidden(rgb(250, 246, 235), ONE)
-		cords[i].Transparency = 0
-		table.insert(parts, cords[i])
+	for i = 1, MAX_CORDS do
+		local pair = { hidden(CORD, ONE), hidden(CORD, ONE) }
+		cords[i] = { top = ZERO, bottom = ZERO, give = 0, parts = pair }
+		table.insert(parts, pair[1])
+		table.insert(parts, pair[2])
 	end
 	for i = 1, MAX_ARROWS do
-		arrows[i] = hidden(cream, v3(0.2, ARROW, 0.2))
+		arrows[i] = hidden(SOUND[0], v3(0.16, ARROW, 0.16))
 		table.insert(parts, arrows[i])
 	end
 	local glow = hidden(WHITE, ONE)
@@ -528,9 +574,9 @@ local function newBow(hidden: (Color3, Vector3) -> Part): Bow
 		frames[i] = CFrame.identity
 	end
 	return {
-		top = ZERO,
-		bottom = ZERO,
 		cords = cords,
+		strung = 0,
+		ring = 0,
 		arrows = arrows,
 		glow = glow,
 		parts = parts,
@@ -577,6 +623,9 @@ function Doll.new(kind: string): Doll
 			size = size,
 			offset = offset,
 			flipped = flipped,
+			signs = nil,
+			tucked = offset,
+			hidden = false,
 		})
 		table.insert(parts, part)
 		table.insert(frames, CFrame.identity)
@@ -665,15 +714,24 @@ function Doll.new(kind: string): Doll
 		lastY = 0,
 		vx = 0,
 		vy = 0,
-		slim = false,
 		hip = 0,
 		shin = 0,
-		tail = nil,
+		hair = "",
+		tails = {},
 		step = 0,
 		plant = false,
 		planted = 1,
 		hop = 0,
+		signs = "",
+		mood = nil,
+		moodT = 0,
+		act = "",
+		actT = 0,
+		air = false,
+		land = 0,
+		drift = 0,
 		flash = 0,
+		hit = 0,
 		ghost = false,
 	}
 	if kind == "heroi" then
@@ -705,11 +763,35 @@ function Doll.dress(d: Doll, outfit: Outfits.Outfit)
 		index[j.name] = i
 	end
 	d.joints, d.index = joints, index
-	d.slim, d.tall, d.hip = body.slim, body.tall, body.joints.hips[2]
-	d.shin = if body.slim then body.joints.hips[2] + body.joints.shinR[2] else 0
-	if index.tail1 and not d.tail then
-		d.tail = { at = {}, vel = {}, root = ZERO, ready = false }
+	d.tall, d.hip = body.tall, body.joints.hips[2]
+	d.shin = d.hip + body.joints.shinR[2]
+	-- mechas: as do mesmo penteado continuam o balanço
+	local hair = Outfits.hair(outfit)
+	local tails: { Tail } = {}
+	for i, chain in Outfits.chains(outfit) do
+		local old = if d.hair == hair then d.tails[i] else nil
+		local tail: Tail = {
+			parent = index[chain.parent],
+			links = {},
+			rest = {},
+			pull = {},
+			long = {},
+			at = if old then old.at else {},
+			vel = if old then old.vel else {},
+			root = if old then old.root else ZERO,
+			ready = if old then old.ready else false,
+		}
+		for n, link in chain.links do
+			tail.links[n] = index[link.name]
+			tail.rest[n] = v3(link.rest[1], 0, link.rest[2])
+			tail.pull[n] = link.pull
+			-- cada elo vai até o próximo; o último repete a medida do penúltimo
+			local ahead = chain.links[math.min(n + 1, #chain.links)]
+			tail.long[n] = joints[index[ahead.name]].pivot.Position.Magnitude
+		end
+		tails[i] = tail
 	end
+	d.tails, d.hair = tails, hair
 
 	local list = Outfits.blocks(outfit)
 	for i, item in list do
@@ -731,28 +813,42 @@ function Doll.dress(d: Doll, outfit: Outfits.Outfit)
 			part.Transparency = if d.ghost then 0.7 else 0
 			d.parts[i] = part
 		end
+		part.Material = if item.glow then Enum.Material.Neon else Enum.Material.SmoothPlastic
 		part.Shape = if item.shape == "wedge" then Enum.PartType.Wedge else Enum.PartType.Block
 		-- já nasce no lugar, sem piscar na origem do mapa
 		d.frames[i] = d.joints[joint].world * (if d.side < 0 then flipped else offset)
 		part.CFrame = d.frames[i]
-		d.blocks[i] =
-			{ part = part, joint = joint, size = size, offset = offset, flipped = flipped }
+		d.blocks[i] = {
+			part = part,
+			joint = joint,
+			size = size,
+			offset = offset,
+			flipped = flipped,
+			signs = if item.face then string.split(item.face, " ") else nil,
+			tucked = tuck(offset),
+			hidden = item.face ~= nil,
+		}
 	end
+	d.signs = "" -- refaz a expressão no próximo quadro
 	for i = #d.blocks, #list + 1, -1 do
 		d.blocks[i].part:Destroy()
 		d.blocks[i], d.parts[i], d.frames[i] = nil, nil, nil
 	end
 
 	local bow = d.bow
-	local cord = Outfits.cord(outfit)
+	local strings = Outfits.strings(outfit)
 	if bow then
-		bow.drawn = -1 -- refaz a corda no próximo quadro
-		for _, part in bow.cords do
-			part.Transparency = if cord then 0 else 1
-		end
-		if cord then
-			bow.top = v3(cord.top[1], cord.top[2], cord.top[3])
-			bow.bottom = v3(cord.bottom[1], cord.bottom[2], cord.bottom[3])
+		bow.drawn, bow.strung = -1, #strings -- refaz as cordas no próximo quadro
+		for i, cord in bow.cords do
+			local from = strings[i]
+			for _, part in cord.parts do
+				part.Transparency = if from then 0.1 else 1
+			end
+			if from then
+				cord.top = v3(from.top[1], from.top[2], from.top[3])
+				cord.bottom = v3(from.bottom[1], from.bottom[2], from.bottom[3])
+				cord.give = from.give
+			end
 		end
 	end
 end
@@ -767,7 +863,7 @@ local function ramp(t: number, from: number, to: number): number
 	return math.clamp((t - from) / math.max(0.001, to - from), 0, 1)
 end
 
--- ---------------------------------------------- corpo novo: poses próprias
+-- ------------------------------------------------------- poses da heroína
 
 -- Perna: ângulo da coxa e quanto o joelho dobra. A altura do corpo sai sozinha
 -- da dobra das pernas (ver `plant` em Doll.update).
@@ -788,69 +884,50 @@ local function arm(
 	set(d, "fore" .. side, elbow)
 end
 
--- Passada: o joelho dobra na perna que vem para a frente e estica no apoio.
--- `hop` é o voo entre um pé e outro.
-local function slimStride(d: Doll, reach: number, bend: number, hop: number): number
+-- Passada com peso: o joelho dobra na perna que vem para a frente, cede quando o
+-- pé recebe o corpo e estica para empurrar. `hop` é o voo entre um pé e outro.
+local function stride(d: Doll, reach: number, bend: number, give: number, hop: number): number
 	local s, c = math.sin(d.step), math.cos(d.step)
-	leg(d, "R", 8 + s * reach, 12 + math.max(0, c) * bend)
-	leg(d, "L", 8 - s * reach, 12 + math.max(0, -c) * bend)
-	d.hop = hop * math.max(0, math.abs(s) - 0.45)
+	local load = give * math.max(0, -math.sin(2 * d.step))
+	leg(d, "R", 8 + s * reach, 12 + math.max(0, c) * bend + (if c < 0 then load else 0))
+	leg(d, "L", 8 - s * reach, 12 + math.max(0, -c) * bend + (if c > 0 then load else 0))
+	d.hop = hop * math.max(0, math.abs(s) - 0.35) ^ 1.5
 	return s
 end
 
-local function slimLegs(d: Doll, v: View, wide: number)
+local function heroStance(d: Doll, v: View)
 	if v.air then
-		leg(d, "R", 72, 98)
-		leg(d, "L", -14, 42)
-	elseif math.abs(d.vx) > 3 and math.abs(d.vx) < 14 then
-		slimStride(d, 25, 36, 0) -- anda enquanto atira
-	else
-		leg(d, "R", -wide, wide * 0.35)
-		leg(d, "L", wide, wide * 0.95)
-	end
-end
-
-local function slimStance(d: Doll, v: View)
-	if v.air then
-		if d.vy > 4 then
-			-- subindo: um joelho alto, a outra perna esticada
-			set(d, "torso", -8, -24)
-			set(d, "head", 8, 24)
-			arm(d, "L", 72, 28, -10)
-			set(d, "bow", -32)
-			arm(d, "R", -45, 35, 25)
-			leg(d, "R", 82, 108)
-			leg(d, "L", -14, 20)
-			set(d, "hair", 10)
-		else
-			-- caindo: pernas soltas, braços abertos, cabelo para cima
-			set(d, "torso", 2, -24)
-			set(d, "head", -8, 24)
-			arm(d, "L", 82, 22, -35)
-			set(d, "bow", -30)
-			arm(d, "R", 95, 30, 50)
-			leg(d, "R", 50, 72)
-			leg(d, "L", -8, 48)
-			set(d, "hair", -125)
+		-- do impulso à queda sem trancos: `fall` vai de 0 (subindo) a 1 (caindo)
+		local fall = ramp(-d.vy, -14, 16)
+		local function mix(a: number, b: number): number
+			return a + (b - a) * fall
 		end
+		set(d, "torso", mix(-10, 4), -24)
+		set(d, "head", mix(10, -10), 24)
+		arm(d, "L", mix(72, 86), mix(28, 22), mix(-10, -38))
+		set(d, "bow", -31)
+		arm(d, "R", mix(-50, 100), mix(35, 28), mix(22, 52))
+		leg(d, "R", mix(86, 46), mix(112, 66))
+		leg(d, "L", mix(-18, -4), mix(14, 52))
 	elseif v.moving then
 		-- arco ao lado do corpo, longe do rosto
 		if math.abs(d.vx) > 15 then
-			local s = slimStride(d, 50, 88, 0.6)
-			set(d, "torso", -24, -s * 16)
-			set(d, "head", 18, s * 14)
-			arm(d, "L", 18 - s * 18, 46, -12)
-			set(d, "bow", -20)
-			arm(d, "R", -s * 58, 82, 8)
-			set(d, "hair", -70 + math.cos(d.step * 2) * 12)
+			local s = stride(d, 54, 96, 26, 0.75)
+			local dip = math.cos(2 * d.step)
+			set(d, "hips", 0, s * 9, s * 3)
+			set(d, "torso", -29 + dip * 3, -s * 20)
+			set(d, "head", 22 - dip * 3, s * 18, -s * 3)
+			arm(d, "L", 16 - s * 20, 50 + dip * 6, -12)
+			set(d, "bow", -20 - dip * 6)
+			arm(d, "R", -s * 62, 84 - math.abs(s) * 14, 8)
 		else
-			local s = slimStride(d, 27, 38, 0)
-			set(d, "torso", -6, -10 - s * 7)
-			set(d, "head", 4, 10 + s * 7)
+			local s = stride(d, 28, 40, 12, 0)
+			set(d, "hips", 0, s * 6, s * 2)
+			set(d, "torso", -6, -10 - s * 9)
+			set(d, "head", 4, 10 + s * 8)
 			arm(d, "L", 20 - s * 8, 35, -12)
 			set(d, "bow", -5)
-			arm(d, "R", -s * 28, 25, 8)
-			set(d, "hair", -30 - s * 6)
+			arm(d, "R", -s * 30, 28, 8)
 		end
 	else
 		-- guarda em três quartos: joelhos soltos, balança o peso e respira; arco
@@ -864,15 +941,67 @@ local function slimStance(d: Doll, v: View)
 		arm(d, "R", 8 - s * 5, 80 + s * 4, 14, 20)
 		leg(d, "R", -17 - slow * 3, 16 + s * 4, 5)
 		leg(d, "L", 25 - slow * 3, 28 + s * 4, -4)
-		set(d, "hair", -14 - s * 7)
 	end
 end
 
-local function slimKick(d: Doll, v: View, name: string, def: Config.Attack)
+-- Fora da luta: em pé, solta, com o arco baixo ao lado.
+local function heroRelax(d: Doll)
+	local s, slow = math.sin(d.clock * 2.4), math.sin(d.clock * 1.1)
+	d.rate = 9
+	d.goalTurn = 44
+	d.goalShift = v3(slow * 0.06, 0, 0)
+	set(d, "hips", 0, 0, 3 + slow * 2)
+	set(d, "torso", 2 + s, -6 + slow * 5, -3 - slow * 2)
+	set(d, "head", 1 - s, 4 + slow * 8, slow * 4)
+	arm(d, "L", 6 + s * 2, 14, -18)
+	set(d, "bow", 2)
+	arm(d, "R", -4 - s * 2, 22, 12)
+	leg(d, "R", -4, 4, 4)
+	leg(d, "L", 8, 12, -5)
+end
+
+-- Vitória: agacha, salta e termina de frente para a câmera, arco erguido.
+local function heroVictory(d: Doll, t: number)
+	local s = math.sin(d.clock * 5)
+	d.goalTurn = 80
+	if t < 0.22 then
+		d.rate = 22
+		set(d, "torso", -20)
+		set(d, "head", 12)
+		arm(d, "L", -30, 30, -20)
+		arm(d, "R", -30, 30, 20)
+		leg(d, "R", 44, 88)
+		leg(d, "L", 44, 88)
+	elseif t < 0.72 then
+		local p = ramp(t, 0.22, 0.72)
+		d.rate = 26
+		d.hop = 3.2 * 4 * p * (1 - p)
+		set(d, "torso", 8)
+		set(d, "head", 12)
+		arm(d, "L", 168, 0, -46)
+		set(d, "bow", -84)
+		arm(d, "R", 165, 8, 46)
+		leg(d, "R", 40, 96)
+		leg(d, "L", 6, 50)
+	else
+		d.rate = 16
+		d.hop = math.max(0, s) * 0.12
+		set(d, "hips", 0, 0, -5)
+		set(d, "torso", 4, -6, 5 + s * 2)
+		set(d, "head", 5 + s * 2, 26, -9 + s * 3)
+		arm(d, "L", 164, 6, -50 + s * 3)
+		set(d, "bow", -82)
+		-- a outra mão acena
+		arm(d, "R", 158, 14, 52 + math.sin(d.clock * 11) * 12)
+		leg(d, "R", 2, 6, 10)
+		leg(d, "L", -4, 26, -8)
+	end
+end
+
+local function heroKick(d: Doll, v: View, name: string, def: Config.Attack)
 	local out = v.t >= def.startup * 0.7
-	arm(d, "L", -35, 30, -40)
-	set(d, "bow", 40)
-	set(d, "hair", -75)
+	arm(d, "L", -48, 24, -40)
+	set(d, "bow", 14)
 	if name == "d1" then
 		-- chute deslizante: sentada para trás, uma perna esticada rente ao chão
 		d.goalRoll = 38
@@ -899,98 +1028,30 @@ local function slimKick(d: Doll, v: View, name: string, def: Config.Attack)
 	end
 end
 
-local function slimOther(d: Doll, v: View)
-	if v.state == "dash" then
-		d.rate = 40
-		set(d, "torso", -48)
-		set(d, "head", 36)
-		arm(d, "L", -40, 10, -10)
-		set(d, "bow", 95)
-		arm(d, "R", -50, 20, 12)
-		leg(d, "R", 74, 80)
-		leg(d, "L", -54, 12)
-		set(d, "hair", -50)
-	elseif v.state == "hurt" then
-		d.rate = 40
-		d.goalRoll = 20
-		set(d, "torso", 14)
-		set(d, "head", 16)
-		arm(d, "L", 65, 20, -45)
+local function heroHurt(d: Doll, v: View)
+	if v.air or v.t < 0.34 then
+		-- tranco: tudo vai para trás, braços e pernas ficam
+		local hit = 1 - ramp(v.t, 0.02, 0.34)
+		d.rate = 48
+		d.goalRoll = 14 + 20 * hit
+		set(d, "torso", 10 + 18 * hit, 8)
+		set(d, "head", 22 - 40 * hit, -8)
+		arm(d, "L", 48 + 20 * hit, 24, -58)
 		set(d, "bow", 40)
-		arm(d, "R", 60, 30, 45)
-		leg(d, "R", 48, 40)
-		leg(d, "L", 6, 35)
-	elseif v.state == "dead" then
-		-- cai de costas, com o arco por cima
-		d.rate = 14
-		d.goalRoll = 84
-		d.goalShift = v3(0, 0.8 - d.hip, 0)
-		set(d, "head", 6, 25)
-		arm(d, "L", 30, 12, -24)
-		set(d, "bow", 48)
-		arm(d, "R", 20, 15, 40)
-		leg(d, "R", 34, 62)
-		leg(d, "L", 4, 8, -8)
+		arm(d, "R", 26 + 20 * hit, 40, 62)
+		leg(d, "R", 34 + 26 * hit, 44)
+		leg(d, "L", 2 + 20 * hit, 40)
 	else
-		slimStance(d, v)
-	end
-end
-
--- ------------------------------------------------------- poses da heroína
-
-local function heroRun(d: Doll, speed: number, stride: number): number
-	local s = math.sin(d.clock * speed)
-	d.goalShift = v3(0, math.abs(math.cos(d.clock * speed)) * 0.3 - 0.1, 0)
-	set(d, "legR", -s * stride)
-	set(d, "legL", s * stride)
-	return s
-end
-
-local function heroStance(d: Doll, v: View)
-	if d.slim then
-		slimStance(d, v)
-		return
-	end
-	if v.air then
-		if d.vy > 4 then
-			set(d, "torso", -12, -20)
-			set(d, "head", 14, 20)
-			set(d, "armL", 120, 0, -12)
-			set(d, "bow", -30)
-			set(d, "armR", -40, 0, 20)
-			set(d, "legR", 75)
-			set(d, "legL", -35)
-			set(d, "hair", 10)
-		else
-			set(d, "torso", -4, -20)
-			set(d, "head", -8, 20)
-			set(d, "armL", 100, 0, -40)
-			set(d, "bow", -10)
-			set(d, "armR", 130, 0, 45)
-			set(d, "legR", 35)
-			set(d, "legL", -20)
-			set(d, "hair", -120)
-		end
-	elseif v.moving then
-		local s = heroRun(d, 17, 62)
-		set(d, "torso", -22, -s * 10)
-		set(d, "head", 14, s * 10)
-		set(d, "armL", 38 - s * 14, 0, -14) -- arco deitado ao lado do corpo
-		set(d, "bow", -8)
-		set(d, "armR", -s * 60, 0, 8)
-		set(d, "hair", -60 - s * 10)
-	else
-		-- pronta para atirar: arco em pé na frente, a outra mão perto da corda
-		local s = math.sin(d.clock * 4)
-		d.goalShift = v3(0, -0.06 + s * 0.05, 0)
-		set(d, "torso", -3 + s * 1.5, -28)
-		set(d, "head", 2, 26)
-		set(d, "armL", 66 + s * 3, 25, -6)
-		set(d, "bow", 54)
-		set(d, "armR", 34 - s * 4, 40, 0)
-		set(d, "legR", -18, 0, 5)
-		set(d, "legL", 20, 0, -5)
-		set(d, "hair", -22 - s * 5)
+		-- presa nas raízes: puxa os pés sem conseguir sair
+		local s = math.sin(d.clock * 26)
+		d.rate = 26
+		set(d, "torso", -16 + s * 3, s * 10)
+		set(d, "head", 8, s * -8)
+		arm(d, "L", -28, 44 + s * 8, -34)
+		set(d, "bow", 40)
+		arm(d, "R", -28, 44 - s * 8, 34)
+		leg(d, "R", 14, 30 + s * 5, 8)
+		leg(d, "L", 20, 34 - s * 5, -8)
 	end
 end
 
@@ -1001,49 +1062,115 @@ local function heroAim(d: Doll, aim: number, lean: number, twist: number)
 	set(d, "head", -lean + aim * 0.5, twist * 0.75)
 	set(d, "armL", 90 + aim - lean, twist, 0)
 	set(d, "bow", 0)
-	set(d, "hair", -45)
 end
 
 local function heroLegs(d: Doll, v: View, wide: number)
-	if d.slim then
-		slimLegs(d, v, wide)
-		return
-	end
 	if v.air then
-		set(d, "legR", 60)
-		set(d, "legL", -30)
+		leg(d, "R", 72, 98)
+		leg(d, "L", -14, 42)
 	elseif math.abs(d.vx) > 3 and math.abs(d.vx) < 14 then
-		heroRun(d, 12, 42) -- anda enquanto atira
+		stride(d, 26, 38, 10, 0) -- anda enquanto atira
 	else
-		d.goalShift = v3(0, -0.006 * wide, 0)
-		set(d, "legR", -wide)
-		set(d, "legL", wide)
+		leg(d, "R", -wide, wide * 0.35)
+		leg(d, "L", wide, wide * 0.95)
 	end
 end
 
-local AIMS =
-	{ shoot = 0, shootUp = 35, shootDown = -35, strong = 0, fan = 4, pierce = 0, rain = 72 }
+-- Especiais do Eco. Com o mundo parado (`cast`) `t` não anda: quem conta é d.actT.
+local function heroSing(d: Doll, v: View, bow: Bow, def: Config.Attack)
+	local out = v.t >= def.startup
+	local rise = ramp(d.actT, 0, 0.16)
+	d.goalTurn = 26
+	if def.pose == "refrain" then
+		-- toca o arco como lira: junto do peito, a mão corre pelas cordas
+		bow.ring = 1
+		if out then
+			set(d, "torso", 10, -14)
+			set(d, "head", 10, 14)
+			arm(d, "L", 88, 10, -44)
+			set(d, "bow", -20)
+			arm(d, "R", 88, 12, 52)
+			leg(d, "R", -20, 10, 6)
+			leg(d, "L", 18, 20, -6)
+		else
+			local s = math.sin(d.actT * 26)
+			set(d, "torso", -4, -34)
+			set(d, "head", -8, 30, -10)
+			arm(d, "L", 58, 52, 4, 26)
+			set(d, "bow", -26)
+			arm(d, "R", 52 + s * 14, 66 - s * 10, -8, 34)
+			leg(d, "R", -10, 8, 4)
+			leg(d, "L", 12, 18, -4)
+		end
+	elseif def.pose == "wave" then
+		-- puxa a corda inteira e solta com o corpo todo
+		bow.pull = if out then 0 else 1.25 * rise
+		bow.level = if out then -1 else 2
+		heroLegs(d, v, 50)
+		heroAim(d, 0, if out then -22 else 16, if out then 30 else 74)
+		if out then
+			d.goalShift = v3(0.7, 0, 0)
+			arm(d, "R", -96, 10, 34)
+		end
+	elseif out then
+		-- a floresta responde: joelho no chão e braços abertos
+		bow.ring = 1
+		set(d, "torso", -8, -10)
+		set(d, "head", 20, 10)
+		arm(d, "L", 100, 0, -62)
+		set(d, "bow", -30)
+		arm(d, "R", 100, 0, 62)
+		leg(d, "R", -12, 84, 4)
+		leg(d, "L", 62, 72, -6)
+	else
+		-- chama o coro: arco apontado para o céu
+		bow.pull = 1.2 * rise
+		bow.level = 3
+		heroAim(d, 66, 14, 58)
+		leg(d, "R", -14, 6, 5)
+		leg(d, "L", 12, 10, -5)
+		d.hop = 0.25 * rise
+	end
+end
+
+-- Estica o braço, segura e gira o corpo para arremessar.
+local function heroGrab(d: Doll, v: View, def: Config.Attack)
+	set(d, "bow", -14)
+	if v.t < def.startup then
+		d.goalShift = v3(0.4, 0, 0)
+		set(d, "torso", -20, 26)
+		set(d, "head", 12, -20)
+		arm(d, "L", -40, 30, -30)
+		arm(d, "R", 98, 4, -6)
+		leg(d, "R", 40, 42)
+		leg(d, "L", -34, 14)
+	else
+		set(d, "torso", 14, -44, 8)
+		set(d, "head", -4, 34)
+		arm(d, "L", 70, 30, -30)
+		arm(d, "R", 190, 10, 30)
+		leg(d, "R", -26, 20)
+		leg(d, "L", 26, 30)
+	end
+end
+
+local AIMS: { [string]: number } = { shoot = 0, shootUp = 35, shootDown = -35, strong = 0 }
 
 local function heroShoot(d: Doll, v: View, bow: Bow, name: string, def: Config.Attack)
 	local pose = def.pose
 	local aim = AIMS[pose] or 0
-	if v.aim and v.t >= def.startup and pose ~= "rain" then
+	if v.aim and v.t >= def.startup then
 		aim = math.deg(v.aim)
 	end
-	local heavy = pose == "strong" or pose == "pierce"
+	local heavy = pose == "strong"
 	local released = v.t >= def.startup
 
 	-- a corda acompanha o tempo do golpe: chega no fim exatamente ao soltar
 	local pull = if released then 0 else ramp(v.t, 0, def.startup * 0.8)
-	if def.ticks and released and v.t < def.startup + def.active then
-		pull = (v.t - def.startup) / def.active * def.ticks % 1 -- uma puxada por onda
-	end
 	bow.pull = pull * (if heavy then 1.25 else 1)
 	bow.count = if pull > 0 then math.min(MAX_ARROWS, #(def.arrows or {})) else 0
 	bow.atk = name
-	if name == "s2" or name == "s3" then
-		bow.level = if pull > 0 then (if name == "s2" then 2 else 3) else -1
-	elseif heavy then
+	if heavy then
 		bow.level = if pull > 0 then 0 else -1
 	end
 
@@ -1052,16 +1179,12 @@ local function heroShoot(d: Doll, v: View, bow: Bow, name: string, def: Config.A
 	if heavy then
 		lean = if released then -12 else 14
 		twist = if released then 40 else 72
-	elseif pose == "rain" then
-		lean = 18
 	elseif pose == "shootDown" then
 		lean = -16
 	elseif pose == "shootUp" then
 		lean = 10
-	elseif pose == "fan" then
-		lean = if released then -14 else 8
 	end
-	heroLegs(d, v, if heavy then 44 elseif pose == "fan" then 36 else 24)
+	heroLegs(d, v, if heavy then 44 else 24)
 	if heavy and not v.air then
 		-- tranco do tiro forte: agacha para puxar, desliza para trás ao soltar
 		d.goalShift += v3(if released then -0.35 else 0.15, -0.1, 0)
@@ -1070,45 +1193,7 @@ local function heroShoot(d: Doll, v: View, bow: Bow, name: string, def: Config.A
 	if released and pull == 0 then
 		-- a mão que soltou a corda abre para trás
 		set(d, "armR", if heavy then -100 else -70, 0, 35)
-		if d.slim then
-			set(d, "foreR", 35)
-		end
-		set(d, "hair", -85)
-	end
-end
-
-local function heroKick(d: Doll, v: View, name: string, def: Config.Attack)
-	if d.slim then
-		slimKick(d, v, name, def)
-		return
-	end
-	local out = v.t >= def.startup * 0.7
-	set(d, "armL", -30, 0, -45)
-	set(d, "bow", 40)
-	set(d, "hair", -80)
-	if name == "d1" then
-		-- chute deslizante: quase deitada, uma perna esticada rente ao chão
-		d.goalRoll = 46
-		d.goalShift = v3(0.7, -0.5, 0)
-		set(d, "torso", -6, -12)
-		set(d, "head", -22, 12)
-		set(d, "armR", 70, 0, 50)
-		set(d, "legR", 46)
-		set(d, "legL", 24)
-	elseif out then
-		d.goalRoll = 28
-		d.goalShift = v3(1, 0.1, 0)
-		set(d, "torso", 8, 10)
-		set(d, "head", -20, -10)
-		set(d, "armR", -70, 0, 40)
-		set(d, "legR", 78)
-		set(d, "legL", -26)
-	else
-		d.goalShift = v3(-0.2, -0.2, 0)
-		set(d, "torso", 6)
-		set(d, "armR", 40, 0, 30)
-		set(d, "legR", -50)
-		set(d, "legL", 10)
+		set(d, "foreR", 35)
 	end
 end
 
@@ -1116,7 +1201,7 @@ local function poseHero(d: Doll, v: View)
 	local bow = d.bow :: Bow
 	bow.pull, bow.count, bow.level, bow.atk = 0, 0, -1, nil
 	local state = v.state
-	d.plant = d.slim and not v.air and state ~= "dead"
+	d.plant = not v.air and state ~= "dead"
 	local def = if state == "attack" and v.atk then Config.ATTACKS[v.atk] else nil
 	if def then
 		if v.t > def.startup + def.active + def.recover * 0.6 then
@@ -1124,7 +1209,11 @@ local function poseHero(d: Doll, v: View)
 			return
 		end
 		d.rate = 55
-		if def.pose == "kick" then
+		if def.pose == "refrain" or def.pose == "wave" or def.pose == "chorus" then
+			heroSing(d, v, bow, def)
+		elseif def.pose == "grab" then
+			heroGrab(d, v, def)
+		elseif def.pose == "kick" then
 			heroKick(d, v, v.atk :: string, def)
 		else
 			heroShoot(d, v, bow, v.atk :: string, def)
@@ -1136,47 +1225,61 @@ local function poseHero(d: Doll, v: View)
 		d.rate = 24
 		heroAim(d, 4 + shake, 10, 70)
 		heroLegs(d, v, 40 + level * 2)
-		set(d, "hair", -35 + shake * 4)
 		bow.pull = ramp(v.t, 0, 0.18) * 1.2
 		bow.count = 1
 		bow.level = level
-	elseif d.slim then
-		slimOther(d, v)
 	elseif state == "dash" then
 		d.rate = 40
-		d.goalShift = v3(0, -0.5, 0)
-		set(d, "torso", -58)
-		set(d, "head", 45)
-		set(d, "armL", -45, 0, -10)
-		set(d, "bow", 100)
-		set(d, "armR", -55, 0, 10)
-		set(d, "legR", 50)
-		set(d, "legL", -65)
-		set(d, "hair", -40)
+		set(d, "torso", -48)
+		set(d, "head", 36)
+		arm(d, "L", -40, 10, -10)
+		set(d, "bow", 95)
+		arm(d, "R", -50, 20, 12)
+		leg(d, "R", 74, 80)
+		leg(d, "L", -54, 12)
 	elseif state == "hurt" then
-		d.rate = 40
-		d.goalRoll = 22
-		set(d, "torso", 16)
-		set(d, "head", 18)
-		set(d, "armL", 80, 0, -45)
-		set(d, "bow", 40)
-		set(d, "armR", 70, 0, 45)
-		set(d, "legR", 45)
-		set(d, "legL", 10)
+		heroHurt(d, v)
 	elseif state == "dead" then
-		-- cai de costas
+		-- cai de costas, com o arco por cima
 		d.rate = 14
-		d.goalRoll = 88
-		d.goalShift = v3(0, -1.75, 0)
-		set(d, "head", 8, 25)
-		set(d, "armL", 150, 0, -20)
-		set(d, "bow", 90, 0, 0)
-		set(d, "armR", 25, 0, 35)
-		set(d, "legR", 22)
-		set(d, "legL", -4)
+		d.goalRoll = 84
+		d.goalShift = v3(0, 0.8 - d.hip, 0)
+		set(d, "head", 4, -38)
+		arm(d, "L", 30, 12, -24)
+		set(d, "bow", 48)
+		arm(d, "R", 20, 15, 40)
+		leg(d, "R", 34, 62)
+		leg(d, "L", 4, 8, -8)
+	elseif v.mood == "vitoria" and not v.air then
+		heroVictory(d, d.moodT)
+	elseif v.mood == "calmo" and not v.air and not v.moving then
+		heroRelax(d)
 	else
 		heroStance(d, v)
 	end
+end
+
+-- Olhos, sobrancelha e boca de Lia neste quadro.
+local function heroFace(d: Doll, v: View): string
+	if v.state == "hurt" or v.state == "dead" then
+		return "dor grito"
+	elseif v.mood == "vitoria" then
+		return if d.moodT < 0.22 then "aberto calmo sorriso" else "feliz alegre"
+	end
+	local calm = v.mood == "calmo"
+	local mouth = if calm then "sorriso" else "firme"
+	local def = if v.state == "attack" and v.atk then Config.ATTACKS[v.atk] else nil
+	if def and def.pose == "refrain" then
+		return if v.t < def.startup then "pisca alegre" else "feliz alegre" -- canta
+	end
+	if def and (def.inv or def.pose == "strong") and v.t >= def.startup then
+		mouth = "grito" -- solta a voz junto com o golpe forte
+	end
+	-- pisca de vez em quando, nunca no meio de um golpe
+	if not def and v.state ~= "charge" and d.clock % 3.3 < 0.11 then
+		return "pisca " .. mouth
+	end
+	return (if calm then "aberto calmo " else "aberto serio ") .. mouth
 end
 
 local function poseSlime(d: Doll, v: View)
@@ -1413,7 +1516,8 @@ local POSES: { [string]: (Doll, View) -> () } = {
 
 -- Ponto (na junta "bow") onde os dedos seguram a corda.
 local function nock(bow: Bow): Vector3
-	return v3(0, (bow.top.Y + bow.bottom.Y) / 2 + bow.pull * PULL, 0)
+	local main = bow.cords[1]
+	return v3(0, (main.top.Y + main.bottom.Y) / 2 + bow.pull * PULL, 0)
 end
 
 -- Gira um membro caído para apontar na direção `to`.
@@ -1427,9 +1531,6 @@ end
 local function reach(d: Doll, bow: Bow, shoulder: CFrame): (CFrame, CFrame)
 	local grip = d.joints[d.index.bow]
 	local to = shoulder:PointToObjectSpace(grip.world * nock(bow))
-	if not d.slim then
-		return shoulder * toward(to.Unit), CFrame.identity
-	end
 	local upper, lower = -d.joints[d.index.foreR].pivot.Y, -grip.pivot.Y
 	local far = math.clamp(to.Magnitude, math.abs(upper - lower) + 0.05, upper + lower - 0.01)
 	local ahead = to.Unit
@@ -1441,19 +1542,32 @@ local function reach(d: Doll, bow: Bow, shoulder: CFrame): (CFrame, CFrame)
 		shoulder * CFrame.new(elbow) * toward((ahead * far - elbow).Unit)
 end
 
-local function drawBow(d: Doll, bow: Bow)
+local function drawBow(d: Doll, bow: Bow, dt: number)
 	local at = d.joints[d.index.bow].world
 	local pin = nock(bow)
-	local stale = math.abs(bow.pull - bow.drawn) > 0.01
+	if bow.drawn > 0.4 and bow.pull < 0.1 then
+		bow.ring = 1 -- soltou: as cordas cantam
+	end
+	local stale = math.abs(bow.pull - bow.drawn) > 0.01 or bow.ring > 0
+	bow.ring = math.max(0, bow.ring - dt * 3.2)
 	for i, cord in bow.cords do
-		local from = if i == 1 then bow.top else bow.bottom
-		local line = pin - from
-		if stale then
-			cord.Size = v3(0.12, 0.12, line.Magnitude)
+		if i > bow.strung then
+			break
 		end
-		bow.frames[i] = at
-			* CFrame.new(from + line / 2)
-			* CFrame.Angles(math.atan2(-line.Y, line.Z), 0, 0)
+		local middle = (cord.top + cord.bottom) / 2
+		local wave = math.sin(d.clock * (95 + 24 * i)) * 0.2 * bow.ring * bow.ring
+		middle += v3(0, bow.pull * PULL * cord.give + wave, 0)
+		for n, part in cord.parts do
+			local from = if n == 1 then cord.top else cord.bottom
+			local line = middle - from
+			if stale then
+				local thick = if i == 1 then 0.1 else 0.07
+				part.Size = v3(thick, thick, line.Magnitude)
+			end
+			bow.frames[(i - 1) * 2 + n] = at
+				* CFrame.new(from + line / 2)
+				* CFrame.Angles(math.atan2(-line.Y, line.Z), 0, 0)
+		end
 	end
 	if stale then
 		bow.drawn = bow.pull
@@ -1462,19 +1576,28 @@ local function drawBow(d: Doll, bow: Bow)
 	-- ângulo e altura de cada flecha vêm do próprio golpe (leque, tiro duplo...)
 	local def = if bow.atk then Config.ATTACKS[bow.atk] else nil
 	local list = if def then def.arrows else nil
+	local form = math.clamp(bow.pull, 0, 1) -- nasce curta e fraca, cresce com a puxada
+	local level = math.max(0, bow.level)
+	local long = ARROW * (0.35 + 0.65 * form)
 	for i, arrow in bow.arrows do
 		local shown = i <= bow.count
 		if shown then
 			local shot = if list then list[i] else nil
 			local tilt = if shot then math.rad(shot.angle) else 0
 			local high = if shot then shot.high * 0.5 else 0
-			bow.frames[2 + i] = at
+			bow.frames[MAX_CORDS * 2 + i] = at
 				* CFrame.new(0, pin.Y, -high)
 				* CFrame.Angles(tilt, 0, 0)
-				* CFrame.new(0, -ARROW / 2, 0)
-		end
-		if shown ~= (i <= bow.shownCount) then
-			arrow.Transparency = if shown then 0 else 1
+				* CFrame.new(0, -long / 2, 0)
+			local thick = 0.12 + 0.05 * form + 0.05 * level
+			local size = v3(thick, long, thick)
+			if (arrow.Size - size).Magnitude > 0.02 then
+				arrow.Size = size
+			end
+			arrow.Transparency = 0.55 - 0.5 * form
+			arrow.Color = SOUND[level]
+		elseif i <= bow.shownCount then
+			arrow.Transparency = 1
 		end
 	end
 	bow.shownCount = bow.count
@@ -1490,7 +1613,7 @@ local function drawBow(d: Doll, bow: Bow)
 	end
 	if bow.level >= 0 then
 		-- cubo de quina, girando no plano da tela
-		bow.frames[#bow.frames] = CFrame.new((at * CFrame.new(0, pin.Y - ARROW, 0)).Position)
+		bow.frames[#bow.frames] = CFrame.new((at * CFrame.new(0, pin.Y - long, 0)).Position)
 			* CFrame.Angles(0, 0, d.clock * 9)
 	end
 	Workspace:BulkMoveTo(bow.parts, bow.frames, Enum.BulkMoveMode.FireCFrameChanged)
@@ -1516,21 +1639,29 @@ local function drawBar(d: Doll, bar: Bar, v: View)
 	Workspace:BulkMoveTo(bar.parts, bar.frames, Enum.BulkMoveMode.FireCFrameChanged)
 end
 
+-- Contorno e tinta: apanhar vence tudo, depois o aviso do golpe e o especial.
 local function drawTint(d: Doll, v: View)
-	local fill = d.highlight
-	if d.flash > 0 then
-		fill.FillColor = WHITE
-		fill.FillTransparency = 0.1
-	elseif v.state == "windup" then
+	local look = d.highlight
+	local line, fill, clear = INK, WHITE, 1
+	if v.state == "windup" then
 		-- vermelho pulsando, cada vez mais forte até o golpe sair
-		fill.FillColor = DANGER
-		fill.FillTransparency = 0.6 - 0.3 * ramp(v.t, 0, v.dur) + 0.12 * math.sin(v.t * 30)
+		fill = DANGER
+		clear = 0.6 - 0.3 * ramp(v.t, 0, v.dur) + 0.12 * math.sin(v.t * 30)
 	elseif v.state == "strike" then
-		fill.FillColor = DANGER
-		fill.FillTransparency = 0.65
-	else
-		fill.FillTransparency = 1
+		fill, clear = DANGER, 0.65
+	elseif v.state == "attack" and v.atk and Config.ATTACKS[v.atk].inv then
+		line = SPECIAL
+		fill, clear = SPECIAL, 0.8 + 0.08 * math.sin(d.clock * 30)
 	end
+	if d.hit > 0 then
+		line = DANGER
+	end
+	if d.flash > 0 then
+		fill, clear = WHITE, 0.1
+	end
+	look.OutlineColor = line
+	look.FillColor = fill
+	look.FillTransparency = clear
 
 	local ghost = v.blink and v.state ~= "dead" and math.floor(d.clock * 24) % 2 == 0
 	if ghost ~= d.ghost then
@@ -1538,29 +1669,47 @@ local function drawTint(d: Doll, v: View)
 		for _, p in d.parts do
 			p.Transparency = if ghost then 0.7 else 0
 		end
-		fill.OutlineTransparency = if ghost then 0.6 else 0
+		look.OutlineTransparency = if ghost then 0.6 else 0
 	end
 end
 
--- Cada parte do rabo persegue o descanso dela, pendurada na anterior: a raiz segue
--- a cabeça e a ponta chega por último. `back` é quanto cada parte cai para trás.
-local TAIL = { "tail1", "tail2", "tail3", "tail4" }
-local TAIL_BACK = { 1.9, 1.05, 0.5, 0.2 }
-local TAIL_PULL = { 260, 170, 120, 90 } -- força da volta ao descanso
+-- Mostra só os blocos da expressão pedida.
+local function show(d: Doll, signs: string)
+	if signs == d.signs then
+		return
+	end
+	d.signs = signs
+	local on: { [string]: boolean } = {}
+	for _, sign in string.split(signs, " ") do
+		on[sign] = true
+	end
+	for _, b in d.blocks do
+		if b.signs then
+			b.hidden = true
+			for _, sign in b.signs do
+				if on[sign] then
+					b.hidden = false
+				end
+			end
+		end
+	end
+end
+
+-- Cada elo persegue o descanso dele, pendurado no anterior: a raiz segue a cabeça
+-- e a ponta chega por último.
 local TAIL_DRAG, TAIL_AIR = 15, 2.2 -- freio em relação à cabeça e ao ar parado
 local TAIL_BEND = math.rad(62) -- quanto pode se afastar do descanso
 local TAIL_STEP, TAIL_JUMP = 1 / 120, 6
 
 local function swingTail(d: Doll, tail: Tail, base: CFrame, mirror: boolean, dt: number)
-	local first = d.joints[d.index.tail1]
-	local head = base * d.joints[d.index.hair].world
+	local first = d.joints[tail.links[1]]
+	local head = base * d.joints[tail.parent].world
 	local root = (head * (if mirror then first.flipped else first.pivot)).Position
 	local back = v3(-head.LookVector.X, 0, -head.LookVector.Z).Unit
-	local rest: { Vector3 }, long: { number } = {}, {}
-	for i, name in TAIL do
-		rest[i] = (back * TAIL_BACK[i] - Vector3.yAxis).Unit
-		local nextJoint = d.index[TAIL[i + 1]] or d.index[name]
-		long[i] = d.joints[nextJoint].pivot.Position.Magnitude
+	local out = Vector3.yAxis:Cross(back) * (if mirror then -1 else 1)
+	local rest: { Vector3 }, long = {}, tail.long
+	for i, way in tail.rest do
+		rest[i] = (out * way.X + back * way.Z - Vector3.yAxis).Unit
 	end
 
 	local moved = root - tail.root
@@ -1568,7 +1717,7 @@ local function swingTail(d: Doll, tail: Tail, base: CFrame, mirror: boolean, dt:
 		tail.ready = true
 		moved = ZERO
 		local from = root
-		for i in TAIL do
+		for i in tail.links do
 			from += rest[i] * long[i]
 			tail.at[i], tail.vel[i] = from, ZERO
 		end
@@ -1584,10 +1733,10 @@ local function swingTail(d: Doll, tail: Tail, base: CFrame, mirror: boolean, dt:
 	local speed = if dt > 0 then moved / dt else ZERO
 	for n = 1, steps do
 		local from = before:Lerp(root, n / steps)
-		for i in TAIL do
+		for i in tail.links do
 			local p, vel = tail.at[i], tail.vel[i]
 			local goal = from + rest[i] * long[i]
-			vel += ((goal - p) * TAIL_PULL[i] - (vel - speed) * TAIL_DRAG - vel * TAIL_AIR) * h
+			vel += ((goal - p) * tail.pull[i] - (vel - speed) * TAIL_DRAG - vel * TAIL_AIR) * h
 			p += vel * h
 			-- comprimento fixo e curva limitada
 			local dir = p - from
@@ -1606,24 +1755,46 @@ local function swingTail(d: Doll, tail: Tail, base: CFrame, mirror: boolean, dt:
 
 	local undo = base:Inverse()
 	local from = root
-	for i, name in TAIL do
+	for i, joint in tail.links do
 		local up = (from - tail.at[i]).Unit
 		-- pelo lado, e não pela frente: a mecha pode ficar na direção do rosto, e aí a
 		-- frente some e a peça daria meia-volta
 		local side = (-back):Cross(Vector3.yAxis)
 		local right = (side - up * side:Dot(up)).Unit
 		local look = up:Cross(right)
-		d.joints[d.index[name]].world = undo * CFrame.fromMatrix(from, right, up, -look)
+		d.joints[joint].world = undo * CFrame.fromMatrix(from, right, up, -look)
 		from = tail.at[i]
 	end
 end
 
+-- O que muda sozinho com o tempo: humor, aterrissagem e arranque.
+local function sense(d: Doll, v: View, dt: number)
+	d.flash = math.max(0, d.flash - dt)
+	d.hit = math.max(0, d.hit - dt)
+	if v.mood ~= d.mood then
+		d.mood, d.moodT = v.mood, 0
+	end
+	d.moodT += dt
+	local act = v.state .. (v.atk or "")
+	if act ~= d.act then
+		d.act, d.actT = act, 0
+	end
+	d.actT += dt
+	d.land = math.max(0, d.land - dt * 5)
+	if d.air and not v.air and d.vy < -8 then
+		d.land = math.clamp(-d.vy / 50, 0.35, 1)
+	end
+	d.air = v.air
+	d.drift += (d.vx - d.drift) * (1 - math.exp(-9 * dt))
+end
+
 function Doll.update(d: Doll, v: View, dt: number)
 	d.clock += dt
-	d.flash = math.max(0, d.flash - dt)
 	if d.side == 0 then -- primeiro quadro: nasce já virado
 		d.side, d.lastX, d.lastY = v.dir, v.x, v.y
+		d.air = v.air
 	end
+	sense(d, v, dt)
 	if dt > 0 then
 		d.vx, d.vy = (v.x - d.lastX) / dt, (v.y - d.lastY) / dt
 		d.lastX, d.lastY = v.x, v.y
@@ -1668,11 +1839,32 @@ function Doll.update(d: Doll, v: View, dt: number)
 		d.joints[head].goal += v3(0, -GLANCE, 0)
 	end
 	if hero then
-		-- capa acompanha o cabelo, sem entrar nas pernas
-		set(d, "cape", math.clamp(d.joints[d.index.hair].goal.X * 0.7, -90, -8))
-		if d.tail then
-			d.joints[d.index.hair].goal = ZERO -- no corpo novo quem balança é a corrente
+		local bow = d.bow :: Bow
+		local echo = bow.pull > 0.2 or bow.ring > 0.3 or bow.level >= 0
+		show(d, heroFace(d, v) .. (if echo then " eco" else ""))
+		-- capa: cai reta, abre com a corrida e sobe na queda
+		local wind = math.min(48, math.abs(d.vx) * 1.9) + math.clamp(-d.vy * 1.6, 0, 60)
+		set(d, "cape", -10 - wind + math.sin(d.clock * 13) * wind * 0.1)
+		if d.plant and v.state ~= "attack" then
+			-- arranca para a frente e freia para trás
+			local push = math.clamp((d.vx - d.drift) * v.dir, -20, 20)
+			d.joints[d.index.torso].goal += v3(-push * 0.9, 0, 0)
+			d.goalRoll -= push * 0.35
 		end
+		if d.land > 0 and d.plant then
+			-- joelhos amortecem a queda
+			local give = 40 * d.land
+			d.rate = math.max(d.rate, 30)
+			for _, side in { "R", "L" } do
+				d.joints[d.index["leg" .. side]].goal += v3(give, 0, 0)
+				d.joints[d.index["shin" .. side]].goal -= v3(give * 1.9, 0, 0)
+			end
+			d.joints[d.index.torso].goal -= v3(give * 0.6, 0, 0)
+			d.joints[d.index.head].goal += v3(give * 0.4, 0, 0)
+		end
+	elseif d.land > 0 and not boss and v.state ~= "dead" then
+		d.goalStretch *= v3(1 + 0.22 * d.land, 1 - 0.3 * d.land, 1 + 0.22 * d.land)
+		d.rate = math.max(d.rate, 34)
 	end
 
 	local k = 1 - math.exp(-d.rate * dt)
@@ -1685,7 +1877,7 @@ function Doll.update(d: Doll, v: View, dt: number)
 	-- a virada passa pela frente da câmera; o tombo é no plano da tela, em volta
 	-- da cintura quando voa ou cai e dos pés quando só inclina
 	local tumbles = v.state == "dead" and not boss or v.state == "stun" and v.air
-	local middle = if d.slim then d.hip elseif tumbles then d.tall * 0.45 else 0
+	local middle = if hero then d.hip elseif tumbles then d.tall * 0.45 else 0
 	local base = CFrame.new(v.x + d.shift.X * d.side, v.y + d.shift.Y + middle, d.depth)
 		* CFrame.Angles(0, 0, math.rad((d.roll + spin) * d.side))
 		* CFrame.new(0, -middle, 0)
@@ -1702,7 +1894,7 @@ function Doll.update(d: Doll, v: View, dt: number)
 		if j.parent > 0 then
 			here = d.joints[j.parent].world * here
 		end
-		if bow and bow.count > 0 and (i == d.index.armR or i == d.index.foreR) then
+		if bow and bow.pull > 0.05 and (i == d.index.armR or i == d.index.foreR) then
 			if i == d.index.armR then
 				j.world, drawing = reach(d, bow, here)
 			else
@@ -1719,7 +1911,7 @@ function Doll.update(d: Doll, v: View, dt: number)
 			)
 	end
 
-	if d.slim then
+	if hero then
 		-- encosta no chão o ponto mais baixo dos pés, seja qual for a pose
 		d.planted += ((if d.plant then 1 else 0) - d.planted) * (1 - math.exp(-30 * dt))
 		if d.planted > 0.01 then
@@ -1734,8 +1926,8 @@ function Doll.update(d: Doll, v: View, dt: number)
 		end
 	end
 
-	if d.tail and d.index.tail1 then
-		swingTail(d, d.tail, base, mirror, dt)
+	for _, tail in d.tails do
+		swingTail(d, tail, base, mirror, dt)
 	end
 
 	local scale = d.stretch * size
@@ -1748,7 +1940,8 @@ function Doll.update(d: Doll, v: View, dt: number)
 	-- ao morrer girando, encolhe em direção à cintura e não aos pés
 	local lift = v3(0, if v.state == "dead" then middle * (1 - size) else 0, 0)
 	for i, b in d.blocks do
-		local cf = d.joints[b.joint].world * (if mirror then b.flipped else b.offset)
+		local at = if b.hidden then b.tucked elseif mirror then b.flipped else b.offset
+		local cf = d.joints[b.joint].world * at
 		if scale ~= ONE then
 			cf = cf.Rotation + cf.Position * scale + lift
 		end
@@ -1763,7 +1956,7 @@ function Doll.update(d: Doll, v: View, dt: number)
 		j.world = base * j.world
 	end
 	if bow then
-		drawBow(d, bow)
+		drawBow(d, bow, dt)
 	end
 	if d.bar then
 		drawBar(d, d.bar, v)
@@ -1771,8 +1964,9 @@ function Doll.update(d: Doll, v: View, dt: number)
 	drawTint(d, v)
 end
 
+-- Apanhou: um piscar branco e o contorno vermelho, que dura um pouco mais.
 function Doll.flash(d: Doll)
-	d.flash = 0.07
+	d.flash, d.hit = 0.05, HIT_TIME
 end
 
 function Doll.destroy(d: Doll)

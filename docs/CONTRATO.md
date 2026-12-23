@@ -64,18 +64,27 @@ Guide.onLearned(fn: (id: string) -> ())
 -- fecha sozinha: quem abriu chama close(). Os tipos Info e Actions estão no arquivo.
 Entry.open(info, on) · Entry.update(dt) · Entry.close() · Entry.isOpen()
 Menu.open({ settings }, { resume, camp?, change }) · Menu.close() · Menu.isOpen()
-Gate.open(info, { play, gear, back? }) · Gate.close() · Gate.isOpen()
+Gate.open(info, { play, gear, back? }) · Gate.close() · Gate.isOpen() -- mapa e ficha da masmorra
+  -- info.missionsFor?(dificuldade) -> { Ui.Mission }: troca as missões ao mudar de ponto no mapa
 Reward.open(items, info, onDone) · Reward.isOpen() -- esta fecha sozinha
 Result.open(info, on) · Result.setMissions(list) · Result.close() · Result.isOpen()
+  -- info aceita também damage?, hurts?, drops? (Loot.Item serve), titles? (nomes novos), character?
+Result.framing(): (number, number, number) -- para CameraRig.portrait(true, ...)
+-- Banner.luau: faixas curtas; somem sozinhas ou com um toque, e só então chamam onDone
+Banner.ready(difficulty, onDone) · Banner.complete(onDone) · Banner.isOpen()
+Gate.prepare() · Banner.prepare() · Result.prepare() -- montam sem mostrar; chame no carregamento
 -- CampBar.luau: barra, missões e avisos do acampamento
 CampBar.open(info, on) · CampBar.update(x, dt): string? · CampBar.say(text) · CampBar.close()
 -- Wardrobe.luau: Personagem + Inventário
 Wardrobe.start(onChange: (Outfits.Outfit) -> ())
 Wardrobe.open(bag: Loot.Bag, character: string, save: Progress.Save?)
+Wardrobe.album({ collection, titles }, { collect, title }) -- abas Coleção e Títulos (Album.luau); chame antes
+  -- de abrir e de novo quando os dados mudarem
 Wardrobe.framing(): (number, number, number) -- para CameraRig.portrait(true, ...)
 Wardrobe.close()
 Wardrobe.isOpen(): boolean
--- Ui.luau: estilo e peças de tela · Stick.luau: direcional do toque · Numbers.luau: números de dano
+-- Ui.luau: estilo e peças de tela · Stick.luau: direcional do toque · Numbers.luau: números de dano ·
+-- Tile.luau: quadradinho de item (inventário, coleção, recompensas)
 ```
 `Game.luau` e `Fx.luau` são do coordenador e juntam tudo.
 

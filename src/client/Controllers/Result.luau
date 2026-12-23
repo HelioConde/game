@@ -278,9 +278,10 @@ end
 
 -- -------------------------------------------------------------- construção
 
-local function buildLeft(all: Box, w: number, touch: boolean)
+-- bottom: onde começam os botões.
+local function buildLeft(all: Box, w: number, bottom: number, touch: boolean)
 	local x = 34 * k
-	local y = if touch and all.h < 520 then 56 else 40 * k
+	local y = if touch and all.h < 520 then 20 else 40 * k
 	local r = 62 * k
 	local mark = Ui.box(all, x, y, r * 2, r * 2)
 	mark.frame.AnchorPoint = Ui.MID
@@ -296,8 +297,8 @@ local function buildLeft(all: Box, w: number, touch: boolean)
 	caption = Ui.write(all, tx, y + 76 * k, w - tx, 20 * k, "", WHITE, LEFT)
 	Ui.outline(caption, NIGHT, 1.5)
 
-	-- tabela: cabeçalho e uma linha
-	local ty = y + r * 2 + 18 * k
+	-- tabela logo acima dos botões: o rosto da Lia fica livre
+	local ty = bottom - 102 * k
 	local tw = w - x
 	local head = Ui.box(all, x, ty, tw, 28 * k, STEEL)
 	head.frame.BackgroundTransparency = 0.25
@@ -311,11 +312,11 @@ local function buildLeft(all: Box, w: number, touch: boolean)
 			value = Ui.write(line, (i - 1) * each + 4 * k, 9 * k, each - 8 * k, 22 * k, "", WHITE),
 		}
 	end
-	local badge = Ui.box(all, x + 6 * k, ty + 74 * k, 132 * k, 24 * k, Ui.MARK)
+	local badge = Ui.box(all, x, ty - 32 * k, 132 * k, 24 * k, Ui.MARK)
 	Ui.round(badge.frame, 0.25)
 	Ui.write(badge, 8 * k, 5 * k, 116 * k, 14 * k, "Novo recorde!", NIGHT)
 	recordBox = badge.frame
-	noteText = Ui.write(all, x, ty + 104 * k, tw, 16 * k, "", Ui.MARK, LEFT)
+	noteText = Ui.write(all, x, ty + 76 * k, tw, 16 * k, "", Ui.MARK, LEFT)
 	Ui.outline(noteText, NIGHT, 1.5)
 end
 
@@ -419,12 +420,11 @@ local function build(target: ScreenGui)
 	local touch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 	k = math.min(W / 1160, H / 530)
 	local rightW = 380 * k
-	buildLeft(all, W - rightW - 24 * k, touch)
-	buildRight(all, W - rightW, rightW, touch)
-
 	-- botões embaixo, à esquerda
 	local h = math.max(54 * k, if touch then 46 else 0)
 	local y = H - h - 20 * k
+	buildLeft(all, W - rightW - 24 * k, y, touch)
+	buildRight(all, W - rightW, rightW, touch)
 	local x = 34 * k
 	local free = W - rightW - 24 * k - x
 	local small = math.min(190 * k, free * 0.27)

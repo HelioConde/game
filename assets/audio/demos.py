@@ -41,15 +41,15 @@ def video(arquivo, som, legendas):
                 if txt:
                     p = os.path.join(tmp, f"{i}_{j}.txt")
                     open(p, "w").write(txt)
-                    filtros.append(f"drawtext=fontfile={FONTE}:textfile={p}:fontsize={tam}:fontcolor={'white' if j == 0 else '0x9fe8f0'}:x=(w-text_w)/2:y={y}:enable='between(t,{a:.3f},{b:.3f})'")
-        cadeia = "[0:v]" + ",".join(filtros) + "[t];[1:a]showwaves=s=1280x160:mode=cline:colors=0x3ce0f0:rate=30,format=rgba[w];[t][w]overlay=0:540[v]"
+                    filtros.append(f"drawtext=fontfile={FONTE}:textfile={p}:fontsize={tam // 2}:fontcolor={'white' if j == 0 else '0x9fe8f0'}:x=(w-text_w)/2:y={y}:enable='between(t,{a:.3f},{b:.3f})'")
+        cadeia = "[0:v]" + ",".join(filtros) + "[t];[1:a]showwaves=s=640x80:mode=cline:colors=0x3ce0f0:rate=12,format=rgba[w];[t][w]overlay=0:270[v]"
         os.makedirs(SAIDA, exist_ok=True)
         pcm = (np.clip(som.T, -1, 1) * 32767).astype("<i2").tobytes()
         wav = os.path.join(tmp, "s.raw")
         open(wav, "wb").write(pcm)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x1a1636:s=1280x720:r=30:d={dura:.3f}",
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x1a1636:s=640x360:r=12:d={dura:.3f}",
                         "-f", "s16le", "-ar", str(SR), "-ac", "2", "-i", wav, "-filter_complex", cadeia, "-map", "[v]", "-map", "1:a",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-shortest",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-shortest",
                         os.path.join(SAIDA, arquivo)], check=True)
     print(arquivo, f"{dura:.1f} s")
 

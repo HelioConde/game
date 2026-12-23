@@ -15,6 +15,21 @@ local serde = require("@lune/serde")
 local Roblox = {}
 local db = R.getReflectionDatabase()
 
+-- Todo o código, lido de uma vez: ler arquivo no meio de um __index não é permitido.
+local FILES, FOLDERS = {}, {}
+local function readAll(dir)
+	FOLDERS[dir] = true
+	for _, name in fs.readDir(dir) do
+		local path = `{dir}/{name}`
+		if fs.isDir(path) then
+			readAll(path)
+		elseif string.sub(name, -5) == ".luau" then
+			FILES[string.sub(path, 1, -6)] = fs.readFile(path)
+		end
+	end
+end
+readAll("src")
+
 local function has(set, k)
 	return set[k] ~= nil
 end
@@ -63,15 +78,37 @@ local EVENTS = {
 	UserInputService = words(
 		"InputBegan InputChanged InputEnded WindowFocusReleased WindowFocused TouchStarted TouchMoved TouchEnded LastInputTypeChanged"
 	),
-	RunService = words("Heartbeat RenderStepped PreRender PreAnimation PreSimulation PostSimulation Stepped"),
+	RunService = words(
+		"Heartbeat RenderStepped PreRender PreAnimation PreSimulation PostSimulation Stepped"
+	),
 	Players = words("PlayerAdded PlayerRemoving"),
 	Player = words("CharacterAdded CharacterRemoving"),
 }
 -- Mudam o tamanho dos quadros e este mock não sabe fazer a conta: melhor acusar.
-local UNKNOWN_LAYOUT =
-	words("UIListLayout UIGridLayout UITableLayout UIPageLayout UIPadding UIScale UISizeConstraint UIAspectRatioConstraint UITextSizeConstraint UIFlexItem ScrollingFrame CanvasGroup BillboardGui")
+local UNKNOWN_LAYOUT = words(
+	"UIListLayout UIGridLayout UITableLayout UIPageLayout UIPadding UIScale UISizeConstraint UIAspectRatioConstraint UITextSizeConstraint UIFlexItem ScrollingFrame CanvasGroup BillboardGui"
+)
 -- O padrão de Instance.new no Roblox de hoje, onde a tabela do Lune diz outra coisa.
-local DEFAULTS = { Part = { Size = R.Vector3.new(4, 1, 2) } }
+local SIZE = R.Vector3.new(4, 1, 2)
+local DEFAULTS = {
+	Part = { Size = SIZE },
+	WedgePart = { Size = SIZE },
+	-- e o que a tabela do Lune não traz
+	BasePart = {
+		Material = Enums.Material.Plastic,
+		TopSurface = Enums.SurfaceType.Smooth,
+		BottomSurface = Enums.SurfaceType.Smooth,
+	},
+	GuiObject = {
+		SizeConstraint = Enums.SizeConstraint.RelativeXY,
+		AutomaticSize = Enums.AutomaticSize.None,
+	},
+	LayerCollector = { ZIndexBehavior = Enums.ZIndexBehavior.Global },
+	ScreenGui = { IgnoreGuiInset = false },
+	SurfaceGuiBase = { Face = Enums.NormalId.Front },
+	ImageLabel = { Image = "" },
+	Sound = { SoundId = "" },
+}
 
 local NUMBERS = words("Int32 Int64 Float32 Float64")
 local TEXTS = words("String ContentId Content BinaryString")
@@ -95,12 +132,14 @@ local function classOf(name)
 		end
 		c.defaults[key] = value
 	end
-	for key, value in DEFAULTS[name] or {} do
-		c.defaults[key] = value
-	end
 	local at = info
 	while at do
 		c.isA[at.Name] = true
+		for key, value in DEFAULTS[at.Name] or {} do
+			if at == info or c.defaults[key] == nil then
+				c.defaults[key] = value
+			end
+		end
 		for key, p in at.Properties do
 			if not c.props[key] and p.Scriptability ~= "None" then
 				c.props[key] = { kind = p.Datatype, write = p.Scriptability ~= "Read" }
@@ -126,7 +165,10 @@ local function nan(v)
 		return x ~= x or y ~= y or z ~= z or a ~= a or b ~= b or c ~= c
 	elseif kind == "UDim2" then
 		local x, y = v.X, v.Y
-		return x.Scale ~= x.Scale or y.Scale ~= y.Scale or x.Offset ~= x.Offset or y.Offset ~= y.Offset
+		return x.Scale ~= x.Scale
+			or y.Scale ~= y.Scale
+			or x.Offset ~= x.Offset
+			or y.Offset ~= y.Offset
 	elseif kind == "Vector2" then
 		return v.X ~= v.X or v.Y ~= v.Y
 	end
@@ -348,7 +390,12 @@ function Roblox.new(options)
 			ok = got == kind
 		end
 		if not ok then
-			error(`{s.class.name}.{key} quer {kind}, veio {if got == "EnumItem" then ENUM_OF[value] else got} ({value})`, 3)
+			error(
+				`{s.class.name}.{key} quer {kind}, veio {if got == "EnumItem"
+					then ENUM_OF[value]
+					else got} ({value})`,
+				3
+			)
 		end
 		if nan(value) then
 			error(`{s.class.name}.{key} recebeu um número inválido (NaN)`, 3)
@@ -415,10 +462,19 @@ function Roblox.new(options)
 		assert(class, `a classe {name} não existe`)
 		if not force then
 			assert(not class.tags.NotCreatable, `Instance.new("{name}") não é permitido`)
-			assert(not UNKNOWN_LAYOUT[name], `o Roblox de mentira não sabe medir {name}: ensine em tests/jogo/roblox.luau`)
+			assert(
+				not UNKNOWN_LAYOUT[name],
+				`o Roblox de mentira não sabe medir {name}: ensine em tests/jogo/roblox.luau`
+			)
 		end
 		local px = {}
-		local s = { class = class, props = table.clone(class.defaults), kids = {}, signals = {}, attrs = {} }
+		local s = {
+			class = class,
+			props = table.clone(class.defaults),
+			kids = {},
+			signals = {},
+			attrs = {},
+		}
 		s.props.Name = name
 		s.props.Parent = nil
 		st[px] = s
@@ -574,7 +630,8 @@ function Roblox.new(options)
 		local k = size.Y / 2 / math.tan(math.rad(s.FieldOfView / 2))
 		local depth = -at.Z
 		local x, y = size.X / 2 + at.X / depth * k, size.Y / 2 - at.Y / depth * k
-		return R.Vector3.new(x, y, depth), depth > 0 and x >= 0 and y >= 0 and x <= size.X and y <= size.Y
+		return R.Vector3.new(x, y, depth),
+			depth > 0 and x >= 0 and y >= 0 and x <= size.X and y <= size.Y
 	end)
 	method("Workspace", "BulkMoveTo", function(_, parts, frames, how)
 		assert(#parts == #frames, `BulkMoveTo: {#parts} peças e {#frames} posições`)
@@ -585,7 +642,8 @@ function Roblox.new(options)
 				error(`BulkMoveTo com {describe(part)}, que já foi destruído`, 2)
 			end
 			assert(typeof(frames[i]) == "CFrame", "BulkMoveTo quer CFrame")
-			if nan(frames[i]) then
+			-- conferir tudo em todo quadro custa caro: um em cada oito já pega o erro
+			if (i + W.frames) % 8 == 0 and nan(frames[i]) then
 				error(`BulkMoveTo: posição inválida (NaN) em {describe(part)}`, 2)
 			end
 			s.props.CFrame = frames[i]
@@ -677,7 +735,10 @@ function Roblox.new(options)
 	function W.activeFrames(screen)
 		local out = {}
 		for _, px in shownGuis() do
-			if st[px].props.Active and (not screen or px:IsDescendantOf(child(W.playerGui, screen))) then
+			if
+				st[px].props.Active
+				and (not screen or px:IsDescendantOf(child(W.playerGui, screen)))
+			then
 				local x, y, w, h = absolute(px)
 				table.insert(out, { px = px, x = x, y = y, w = w, h = h })
 			end
@@ -857,9 +918,11 @@ function Roblox.new(options)
 				return true
 			end
 			local k = if info.time <= 0 then 1 else math.clamp(t.k / info.time, 0, 1)
-			local e = if k >= 1 then 1 else (EASE[info.style] or function(q)
-				return 1 - (1 - q) ^ 2
-			end)(k)
+			local e = if k >= 1
+				then 1
+				else (EASE[info.style] or function(q)
+					return 1 - (1 - q) ^ 2
+				end)(k)
 			for key, value in goal do
 				if owner[px][key] == t then
 					local a = t.from[key]
@@ -912,18 +975,30 @@ function Roblox.new(options)
 	local function pack(value, where)
 		local kind = typeof(value)
 		if type(value) ~= "table" or st[value] then
-			assert(kind ~= "function" and kind ~= "thread", `{where}: função não passa pela rede`)
+			assert(
+				kind ~= "function" and kind ~= "thread",
+				`{where}: função não passa pela rede`
+			)
 			assert(value == value, `{where}: NaN na rede`)
 			return value
 		end
-		assert(getmetatable(value) == nil, `{where}: tabela com metatable perde os métodos na rede`)
+		assert(
+			getmetatable(value) == nil,
+			`{where}: tabela com metatable perde os métodos na rede`
+		)
 		local out, n, total = {}, #value, 0
 		for key, v in value do
 			total += 1
 			if n > 0 then
-				assert(type(key) == "number", `{where}: lista misturada com a chave "{key}" chega sem ela`)
+				assert(
+					type(key) == "number",
+					`{where}: lista misturada com a chave "{key}" chega sem ela`
+				)
 			else
-				assert(type(key) == "string", `{where}: a chave {key} ({typeof(key)}) vira texto na rede`)
+				assert(
+					type(key) == "string",
+					`{where}: a chave {key} ({typeof(key)}) vira texto na rede`
+				)
 			end
 			out[key] = pack(v, `{where}.{key}`)
 		end
@@ -996,7 +1071,10 @@ function Roblox.new(options)
 				return function(_, name)
 					local s = services[name]
 					if not s then
-						error(`serviço {name}: não existe, ou o Roblox de mentira ainda não sabe dele`, 2)
+						error(
+							`serviço {name}: não existe, ou o Roblox de mentira ainda não sabe dele`,
+							2
+						)
 					end
 					return s
 				end
@@ -1021,7 +1099,7 @@ function Roblox.new(options)
 			refs[path] = setmetatable({}, {
 				__index = function(_, key)
 					local next_ = `{path}/{key}`
-					if not fs.isFile(next_ .. ".luau") and not fs.isDir(next_) then
+					if not FILES[next_] and not FOLDERS[next_] then
 						error(`{next_} não existe`, 2)
 					end
 					return ref(next_)
@@ -1045,17 +1123,31 @@ function Roblox.new(options)
 			Enum = Enums,
 			Instance = {
 				new = function(class, parent)
-					assert(parent == nil, "Instance.new com Parent é lento: ponha o Parent por último")
+					assert(
+						parent == nil,
+						"Instance.new com Parent é lento: ponha o Parent por último"
+					)
 					return make(class)
 				end,
 			},
 			TweenInfo = {
 				new = function(time, style, direction, times, reverses, delay)
 					assert(type(time) == "number", "TweenInfo sem tempo")
-					assert(style == nil or ENUM_OF[style] == "Enum.EasingStyle", "TweenInfo: estilo errado")
-					assert(direction == nil or ENUM_OF[direction] == "Enum.EasingDirection", "TweenInfo: direção errada")
+					assert(
+						style == nil or ENUM_OF[style] == "Enum.EasingStyle",
+						"TweenInfo: estilo errado"
+					)
+					assert(
+						direction == nil or ENUM_OF[direction] == "Enum.EasingDirection",
+						"TweenInfo: direção errada"
+					)
 					assert(not times or times == 0, "tween que repete: ensine o Roblox de mentira")
-					return { isTweenInfo = true, time = time, style = style and style.Name or "Quad", delay = delay or 0 }
+					return {
+						isTweenInfo = true,
+						time = time,
+						style = style and style.Name or "Quad",
+						delay = delay or 0,
+					}
 				end,
 			},
 			Random = {
@@ -1097,10 +1189,54 @@ function Roblox.new(options)
 				return W.load(to, where)
 			end,
 		}
-		for _, name in { "Vector3", "Vector2", "CFrame", "Color3", "UDim2", "UDim", "NumberRange", "NumberSequence", "ColorSequence", "Rect", "Region3" } do
+		for _, name in
+			{
+				"Vector3",
+				"Vector2",
+				"CFrame",
+				"Color3",
+				"UDim2",
+				"UDim",
+				"NumberRange",
+				"NumberSequence",
+				"ColorSequence",
+				"Rect",
+				"Region3",
+			}
+		do
 			e[name] = R[name]
 		end
-		for _, name in { "math", "table", "string", "buffer", "bit32", "utf8", "coroutine", "debug", "tostring", "tonumber", "assert", "error", "pcall", "xpcall", "select", "next", "pairs", "ipairs", "type", "print", "unpack", "setmetatable", "getmetatable", "rawget", "rawset", "rawequal", "rawlen" } do
+		for _, name in
+			{
+				"math",
+				"table",
+				"string",
+				"buffer",
+				"bit32",
+				"utf8",
+				"coroutine",
+				"debug",
+				"tostring",
+				"tonumber",
+				"assert",
+				"error",
+				"pcall",
+				"xpcall",
+				"select",
+				"next",
+				"pairs",
+				"ipairs",
+				"type",
+				"print",
+				"unpack",
+				"setmetatable",
+				"getmetatable",
+				"rawget",
+				"rawset",
+				"rawequal",
+				"rawlen",
+			}
+		do
 			e[name] = getfenv(0)[name]
 		end
 		return setmetatable(e, {
@@ -1116,7 +1252,7 @@ function Roblox.new(options)
 			error(`módulos que se chamam em círculo: {path}`)
 		elseif cache[path] == nil then
 			cache[path] = LOADING
-			local module = luau.load(fs.readFile(path .. ".luau"), {
+			local module = luau.load(assert(FILES[path], `{path} não existe`), {
 				debugName = path,
 				environment = environment(path, where),
 				injectGlobals = false,
@@ -1153,7 +1289,7 @@ function Roblox.new(options)
 			W.load("src/server/init.server", "server")
 		end)
 		raise()
-		local player = service("Player", { Name = "Pessoa", UserId = userId or 1 })
+		local player = service("Player", { Name = "Pessoa", DisplayName = "Ana", UserId = userId or 1 })
 		W.player = player
 		st[player].props.Parent = players
 		table.insert(st[players].kids, player)

@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local Audio = require("./Audio")
 local Camp = require("./Camp")
 local CampBar = require("./CampBar")
 local CameraRig = require("./CameraRig")
@@ -229,6 +230,7 @@ local function handle(e: Dungeon.Event)
 		local doll = mobs[e.id]
 		if doll then
 			Doll.flash(doll)
+			Fx.sound(doll.kind .. "_dor")
 		end
 		-- o golpe repetido avisa antes e chega como um golpe comum: aqui ganha a cor dele
 		Hud.damage(at, e.amount, if echoed == e.id then "echo" else e.tag)
@@ -239,7 +241,7 @@ local function handle(e: Dungeon.Event)
 	elseif e.kind == "armor" then
 		-- parou de sentir as flechas: hora de esquivar
 		Fx.spark(at, true, RED)
-		Fx.sound("alert")
+		Fx.sound("armadura")
 	elseif e.kind == "note" then
 		Echo.note(e.amount)
 	elseif e.kind == "echo" then
@@ -256,35 +258,36 @@ local function handle(e: Dungeon.Event)
 	elseif e.kind == "hurt" then
 		Doll.flash(hero)
 		Fx.spark(at, true, RED)
-		Fx.sound("heavy")
+		Fx.sound("dor")
 		Hud.damage(at, e.amount, "hurt")
 		CameraRig.shake(1)
 	elseif e.kind == "heal" then
 		Fx.heal(at)
 		Hud.damage(at, e.amount, "heal")
 	elseif e.kind == "perfect" then
-		Fx.sound("good")
+		Fx.sound("esquiva")
 		Hud.callout("ESQUIVA PERFEITA!", CYAN)
 	elseif e.kind == "warn" then
 		Fx.sound("alert")
 	elseif e.kind == "slam" then
-		Fx.sound("heavy")
+		Fx.sound("pancada")
 		Fx.wave(e.x, e.y, 10, 3, Color3.fromRGB(230, 190, 130))
 		CameraRig.shake(1.2)
 	elseif e.kind == "roots" then
-		Fx.sound("heavy")
+		Fx.sound("raizes")
 		local x0 = (d.area - 1) * Stage.WIDTH
 		for i = 0, 15 do
 			Fx.wave(x0 + 2.5 + i * 5, 0, 1.4, 4 + (i % 3), Color3.fromRGB(190, 120, 60))
 		end
 		CameraRig.shake(1.4)
 	elseif e.kind == "roar" then
-		Fx.sound("heavy")
+		Fx.sound("rugido")
 		CameraRig.shake(2)
 		Hud.callout("O CHEFE CHAMOU REFORÇO!", RED)
 	elseif e.kind == "boss" then
 		Hud.callout(string.upper(Stage.boss), RED)
-		Fx.sound("heavy")
+		Audio.music("chefe")
+		Fx.sound("rugido")
 	elseif e.kind == "area" then
 		SaveClient.room(e.amount)
 		Hud.callout(Stage.rooms[e.amount].name)
@@ -292,15 +295,19 @@ local function handle(e: Dungeon.Event)
 		Fx.open(Vector3.new(d.hero.x, d.hero.y, 0), d.area * Stage.WIDTH)
 		Hud.callout("CAMINHO LIVRE!")
 	elseif e.kind == "charged" then
-		Fx.sound("good")
+		Fx.sound("carregou")
 		Fx.spark(at, false, CYAN)
 	elseif e.kind == "skill" then
 		Echo.pluck(at)
 		CameraRig.shake(0.4 * e.amount)
-	elseif e.kind == "swing" or e.kind == "shoot" then
-		Fx.sound("shoot")
-	elseif e.kind == "jump" or e.kind == "dash" then
-		Fx.sound("jump")
+	elseif e.kind == "swing" then
+		Fx.shot(e.tag)
+	elseif e.kind == "shoot" then
+		Fx.sound("arremesso")
+	elseif e.kind == "jump" then
+		Fx.sound("pulo")
+	elseif e.kind == "dash" then
+		Fx.sound("corrida")
 	elseif e.kind == "dead" then
 		CameraRig.shake(1.5)
 		if d.hero.lives > 0 then
@@ -314,11 +321,14 @@ local function handle(e: Dungeon.Event)
 	elseif e.kind == "won" then
 		bank()
 		finish()
+		Audio.music(nil)
 		Fx.sound("win")
 		Hud.callout("MASMORRA COMPLETA!")
 	elseif e.kind == "lost" then
 		bank()
 		finish()
+		Audio.music(nil)
+		Fx.sound("derrota")
 	end
 end
 
@@ -335,6 +345,7 @@ local function play()
 	Result.close()
 	CampBar.close()
 	World.show("masmorra")
+	Audio.music("fase")
 	CameraRig.focus()
 	begin()
 	setMode("play")
@@ -431,6 +442,7 @@ local function openCamp()
 	Hud.freeze(nil)
 	roots.Transparency = 1
 	World.show("acampamento")
+	Audio.music("acampamento")
 	CameraRig.focus()
 	CameraRig.reset(campX)
 	setMode("camp")
@@ -503,6 +515,7 @@ function openMenu()
 		change = function(new)
 			settings = new
 			CameraRig.settings(new.zoom, new.shake)
+			Audio.setVolumes(new.music, new.effects)
 		end,
 	})
 end
@@ -925,6 +938,7 @@ function Game.start()
 	Hud.onMenu(openMenu)
 	Hud.setVisible(false)
 	World.show("entrada")
+	Audio.music("entrada")
 	World.mirror(hero.model)
 	CameraRig.focus(Night.X, Night.Y, Night.HEIGHT, true)
 	openEntry()

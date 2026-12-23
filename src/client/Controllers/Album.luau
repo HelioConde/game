@@ -102,9 +102,13 @@ function Album.collection(
 
 	local list = shelves(all, setName)
 	local size = math.min(56 * k, (parent.w - (PIECES - 1) * 6) / PIECES)
-	local row = math.max(22 * k, tap) + size + 18 * k
 	local top = 46 * k
 	local footer = math.max(36 * k, tap)
+	local headH = math.max(34 * k, tap)
+	if tap > 0 then -- celular: dois conjuntos por página
+		size = math.max(44, math.min(size, (parent.h - top - footer) / 2 - headH - 18 * k))
+	end
+	local row = headH + size + 18 * k
 	local fit = math.max(1, (parent.h - top) // row)
 	if #list > fit then
 		fit = math.max(1, (parent.h - top - footer) // row)
@@ -117,14 +121,14 @@ function Album.collection(
 			break
 		end
 		local y = top + (i - 1) * row
-		local head = row - size - 18 * k
+		local head = headH
 		Ui.diamond(parent, 7 * k, y + head / 2, 9 * k, WHITE)
 		local nameW = parent.w * 0.55
 		Ui.write(parent, 18 * k, y + head / 2 - 9 * k, nameW, 18 * k, shelf.name, CYAN, LEFT)
 		local set = shelf.set
 		if set and set.ready then
 			local w = math.min(parent.w * 0.36, 190 * k)
-			local h = math.max(28 * k, tap)
+			local h = math.max(32 * k, tap)
 			Ui.capsule(
 				parent,
 				parent.w - w,
@@ -187,8 +191,17 @@ function Album.titles(
 	on: Actions,
 	redraw: () -> ()
 )
+	-- o que a pessoa tem vem primeiro
+	local list: { Titles.Row } = {}
+	for _, mine in { true, false } do
+		for _, row in data.titles do
+			if row.owned == mine then
+				table.insert(list, row)
+			end
+		end
+	end
 	local owned = 0
-	for _, row in data.titles do
+	for _, row in list do
 		owned += if row.owned then 1 else 0
 	end
 	Ui.write(parent, 0, 0, parent.w * 0.4, 17 * k, `{owned} de {#data.titles}`, WHITE, LEFT)
@@ -206,7 +219,7 @@ function Album.titles(
 	local count = math.ceil(#data.titles / (rows * 2))
 	local page = math.min(pages.titulos, math.max(1, count))
 	for i = 1, rows * 2 do
-		local title = data.titles[(page - 1) * rows * 2 + i]
+		local title = list[(page - 1) * rows * 2 + i]
 		if not title then
 			break
 		end

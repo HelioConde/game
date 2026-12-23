@@ -394,7 +394,7 @@ local function buildMap(map: Box, k: number, touch: boolean)
 
 	local tap = math.max(40 * k, if touch then 44 else 0)
 	for _, side in { -1, 1 } do
-		local x = if side < 0 then 4 else map.w - tap - 4
+		local x = map.w * 0.5 + (if side < 0 then -tap - 4 else 4)
 		local b = Ui.box(map, x, map.h - tap - 4, tap, tap, STEEL)
 		Ui.round(b.frame, 0.5)
 		Ui.icon(b, tap / 2, tap / 2, tap * 0.45, if side < 0 then "antes" else "depois", WHITE)
@@ -409,7 +409,7 @@ local function buildCard(card: Box, c: number)
 	local function u(n: number): number
 		return n * c
 	end
-	Ui.ornate(card, card.w / 2, u(28), u(26), Stage.name, CYAN, u(280), u(70))
+	Ui.ornate(card, card.w / 2, u(28), u(26), Stage.name, CYAN, u(280), u(48))
 	subtitle = Ui.write(card, u(130), u(46), u(300), u(17), "", WHITE)
 
 	-- retrato do chefe
