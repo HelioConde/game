@@ -90,7 +90,6 @@ export type Mob = Body & {
 	notes: number, -- notas do Eco girando nele
 	noteT: number, -- quanto falta para elas sumirem
 	recent: { number }, -- dano dos últimos golpes, para o Refrão repetir
-	dragged: number, -- onda que o está trazendo (0 = nenhuma)
 	noticed: boolean, -- já percebeu a heroína
 }
 
@@ -110,7 +109,8 @@ export type Shot = {
 	boost: boolean,
 	notes: number, -- quantas notas deixa ao acertar
 	back: boolean, -- onda já voltando
-	from: number, -- de onde a onda saiu
+	carry: number, -- notas que a onda está trazendo
+	memory: { number }, -- e os golpes que vieram com elas
 	g: number, -- gravidade do projétil (0 = voa reto)
 }
 
@@ -328,7 +328,6 @@ local function spawn(d: Dungeon, kind: string, x: number, y: number)
 		notes = 0,
 		noteT = 0,
 		recent = {},
-		dragged = 0,
 		thrown = 0,
 		side = if d.nextId % 2 == 0 then 1 else -1,
 	}
@@ -681,7 +680,8 @@ local function sendWave(d: Dungeon)
 		boost = false,
 		notes = Config.WAVE.NOTES,
 		back = false,
-		from = x,
+		carry = 0,
+		memory = {},
 		g = 0,
 	})
 end
@@ -879,7 +879,8 @@ local function loose(
 		boost = h.boost,
 		notes = notes,
 		back = false,
-		from = x,
+		carry = 0,
+		memory = {},
 		g = 0,
 	})
 end
@@ -1225,7 +1226,8 @@ local function throw(d: Dungeon, m: Mob, kind: string, high: number, speed: numb
 		boost = false,
 		notes = 0,
 		back = false,
-		from = x,
+		carry = 0,
+		memory = {},
 		g = 0,
 	})
 	emit(d, "shoot", m.id, x, y)
@@ -1259,7 +1261,8 @@ local function lob(
 		boost = false,
 		notes = 0,
 		back = false,
-		from = x,
+		carry = 0,
+		memory = {},
 		g = g,
 	})
 end
@@ -1625,54 +1628,86 @@ local function stepMob(d: Dungeon, m: Mob, dt: number)
 	end
 end
 
--- A onda do Vai e Volta: vai até a parede ou o alcance, volta para onde ela está
--- agora e traz os marcados. Devolve true quando termina.
+-- Quem a onda procura: o vivo mais perto da Lia do lado de onde a onda vem.
+local function receiver(d: Dungeon, side: number): Mob?
+	return nearest(d, side, AREA)
+end
+
+-- As notas chegam em `m`, com a memória dos golpes mais fortes. O que passa do
+-- limite não se perde: cada nota a mais vira dano na hora.
+local function deliver(d: Dungeon, s: Shot, m: Mob)
+	local spare = math.max(0, m.notes + s.carry - NOTES.MAX)
+	emit(d, "noteIn", m.id, m.x, m.y + Config.MOBS[m.kind].height, s.carry, tostring(spare))
+	addNotes(d, m, s.carry)
+	for _, damage in s.memory do
+		table.insert(m.recent, damage)
+	end
+	table.sort(m.recent) -- o Refrão usa os últimos: ficam os mais fortes
+	while #m.recent > NOTES.MAX do
+		table.remove(m.recent, 1)
+	end
+	s.carry, s.memory = 0, {}
+	if spare > 0 then
+		local damage = vary(d, spare * Config.WAVE.SPARE * d.hero.power)
+		if hurtMob(d, m, damage, math.sign(s.vx), "big", "wave") then
+			shake(m, Config.WAVE.STUN, 0, true)
+		end
+	end
+end
+
+-- A onda do Vai e Volta: vai até a parede e volta para onde a Lia está agora.
+-- Machuca uma vez em cada sentido. Devolve true quando termina.
 local function stepWave(d: Dungeon, s: Shot, dt: number): boolean
 	local W, h = Config.WAVE, d.hero
 	local room = (d.area - 1) * AREA
-	if
-		not s.back
-		and (math.abs(s.x - s.from) >= W.REACH or s.x <= room + 1 or s.x >= room + AREA - 1)
-	then
+	if not s.back and (s.x <= room + 1 or s.x >= room + AREA - 1) then
 		s.back, s.vx = true, -s.vx
 		table.clear(s.hits)
 	end
 	local side = if s.back then -math.sign(s.vx) else math.sign(s.vx)
+	local target: Mob? = nil
 	if s.back then
 		s.y += (h.y + SHOULDER - s.y) * math.min(1, 8 * dt)
+		target = receiver(d, side)
 	end
 	for _, m in d.mobs do
 		local mob = Config.MOBS[m.kind]
-		if not alive(m) then
+		local reach = mob.width / 2 + 1.5
+		-- na volta, conta também quem ela já passou neste passo
+		if not alive(m) or s.hits[m.id] or math.abs(m.x - s.x) >= reach then
 			continue
 		end
-		if
-			not s.hits[m.id]
-			and math.abs(m.x - s.x) < mob.width / 2 + 1.5
-			and m.y < s.y + W.TALL
-			and m.y + mob.height > s.y - W.TALL
-		then
-			s.hits[m.id] = true
+		s.hits[m.id] = true
+		if s.back and m ~= target and m.notes > 0 then
+			emit(d, "noteOut", m.id, m.x, m.y + mob.height, m.notes, tostring(s.id))
+			s.carry += m.notes
+			for i = math.max(1, #m.recent - m.notes + 1), #m.recent do
+				table.insert(s.memory, m.recent[i])
+			end
+			m.notes = 0
+		end
+		if m.y < s.y + W.TALL and m.y + mob.height > s.y - W.TALL then
 			local damage = vary(d, (if s.back then W.BACK else W.OUT) * h.power)
 			if hurtMob(d, m, damage, math.sign(s.vx), "", "wave") then
+				shake(m, W.STUN, 0, true)
 				if not s.back then
 					addNotes(d, m, s.notes)
-				elseif m.notes > 0 and m.armor <= 0 and m.kind ~= "chefe" then
-					m.dragged = s.id
 				end
-				shake(m, W.STUN, 0, true)
 			end
 		end
-		if m.dragged == s.id then
-			if m.armor > 0 or (s.x - h.x) * side <= W.PULL then
-				m.dragged = 0
-			elseif (m.x - s.x) * side > 0 then
-				m.x, m.vx = s.x, 0
-				setMob(m, "stun", W.STUN)
-			end
+		if m == target and alive(m) and s.carry > 0 then
+			deliver(d, s, m)
 		end
 	end
-	return s.back and (s.x - h.x) * side <= 1.5
+	if not s.back or (s.x - h.x) * side > 1.5 then
+		return false
+	end
+	-- chegou na Lia ainda com notas (o alvo morreu ou trocou de lado): vai para o mais perto
+	local last = if s.carry > 0 then nearest(d, 0, AREA) else nil
+	if last then
+		deliver(d, s, last)
+	end
+	return true
 end
 
 local function stepEchoes(d: Dungeon, dt: number)

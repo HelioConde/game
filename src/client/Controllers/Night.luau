@@ -66,8 +66,10 @@ local function build(parent: Folder): { Mover }
 	-- o espelho perde força para baixo
 	local veil = pen()
 	veil.set("dirt", 0)
+	-- faixas lado a lado, e não uma por cima da outra: transparência empilhada pesa
 	for i = 1, 3 do
-		veil.box(0, -10.4 - i * 0.9, 240, 20).clear = 0.72
+		local tall = if i < 3 then 0.9 else 18
+		veil.box(0, -0.4 - i * 0.9 - tall / 2, 240, tall).clear = 0.72 ^ i
 	end
 	Scenery.draw(parent, veil.art, colors, X, 0, 6)
 

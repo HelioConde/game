@@ -1266,6 +1266,15 @@ function Roblox.new(options)
 		end
 		return cache[path]
 	end
+	-- Roda um trecho como se fosse do aparelho; devolve o erro, ou nil.
+	function W.try(code)
+		local ok, problem = pcall(luau.load(code, {
+			debugName = "trecho",
+			environment = environment("src/client/Controllers/trecho", "client"),
+			injectGlobals = false,
+		}))
+		return if ok then nil else tostring(problem)
+	end
 	function W.client(name)
 		return W.modules.client[`src/client/Controllers/{name}`]
 	end
@@ -1289,7 +1298,8 @@ function Roblox.new(options)
 			W.load("src/server/init.server", "server")
 		end)
 		raise()
-		local player = service("Player", { Name = "Pessoa", DisplayName = "Ana", UserId = userId or 1 })
+		local player =
+			service("Player", { Name = "Pessoa", DisplayName = "Ana", UserId = userId or 1 })
 		W.player = player
 		st[player].props.Parent = players
 		table.insert(st[players].kids, player)

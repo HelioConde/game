@@ -41,7 +41,6 @@ local function arena(list, area, x)
 			notes = 0,
 			noteT = 0,
 			recent = {},
-			dragged = 0,
 		}
 		table.insert(d.mobs, m)
 	end
@@ -311,45 +310,84 @@ do
 	)
 end
 
--- Vai e Volta: acerta uma vez na ida e outra na volta, traz os marcados para perto,
--- deixa uma nota e não gasta as que já existiam; chefe e armadura não são arrastados
+-- Vai e Volta: machuca uma vez na ida e outra na volta, sem arrastar ninguém; as
+-- notas de todos à frente (também em plataforma) vão para o mais perto da Lia
 do
-	local d = arena({ { "geleca", 15 }, { "cogumelo", 24 }, { "chefe", 28 }, { "geleca", 20 } })
-	d.mobs[4].armor = 9
-	local hits, turned, last = {}, false, 0
-	d.hero.mana = 200
-	go(d, 1.9, function(inp, i)
-		inp.skill = if i == 1 then 2 else 0
-		d.hero.inv = 1
-		for _, m in d.mobs do
-			if m.dragged == 0 and m.state ~= "stun" then
-				m.state, m.t, m.dur = "rest", 0, 99
+	local function send(list, notes, power)
+		local d = arena(list)
+		for i, m in d.mobs do
+			m.state, m.dur = "rest", 99
+			if notes[i] > 0 then
+				mark(m, notes[i])
+				m.recent[notes[i]] = 10 + i -- cada um com um golpe diferente
 			end
 		end
-		d.mobs[3].x, d.mobs[4].x = 68, 60
-		for _, s in d.shots do
-			assert(s.kind == "wave", s.kind)
-			turned = turned or s.back
-			last = math.max(last, s.x)
-		end
+		d.hero.mana, d.hero.power = 200, power or 1
+		local out, arrived, spare, hits, turned = {}, nil, 0, {}, false
+		go(d, 3, function(inp, i)
+			inp.skill = if i == 1 then 2 else 0
+			for k, m in d.mobs do
+				if m.state ~= "dead" then
+					m.x, m.y, m.state, m.t, m.dur = 40 + list[k][2], list[k][3] or 0, "rest", 0, 99
+				end
+				if m.state == "rest" then
+					assert(m.vx == 0 or math.abs(m.x - 40 - list[k][2]) < 1, "a onda arrastou")
+				end
+			end
+			for _, s in d.shots do
+				turned = turned or s.back
+			end
+		end, function(e)
+			if e.kind == "hit" then
+				hits[e.id] = (hits[e.id] or 0) + 1
+			elseif e.kind == "noteOut" then
+				out[e.id] = e.amount
+			elseif e.kind == "noteIn" then
+				assert(not arrived, "entregou duas vezes")
+				arrived, spare = e, tonumber(e.tag)
+			end
+		end)
+		assert(turned and #d.shots == 0 and d.hero.mana < 10, "onda não voltou ou deu mana")
+		return d, out, arrived, spare, hits
+	end
+	-- 1 nota no perto; 2 e 1 nos outros; um deles em plataforma; um atrás da Lia
+	local d, out, arrived, spare, hits = send(
+		{ { "geleca", 8 }, { "cogumelo", 20 }, { "guaxinim", 14, 8 }, { "geleca", -12 } },
+		{ 0, 1, 1, 3 }
+	)
+	assert(out[1001] == 2 and out[1002] == 1 and not out[1000] and not out[1003], "recolheu errado")
+	assert(arrived.id == 1000 and arrived.amount == 3 and spare == 0, "entregou errado")
+	assert(d.mobs[1].notes == 4, `ficou com {d.mobs[1].notes} notas`) -- 1 da ida + 3
+	assert(d.mobs[2].notes == 0 and d.mobs[3].notes == 0 and d.mobs[4].notes == 3)
+	assert(hits[1000] == 2 and hits[1001] == 2 and not hits[1002] and not hits[1003], "dano errado")
+	-- o que não cabe vira dano, e a memória que chega é a dos golpes mais fortes
+	local full = { { "geleca", 8 }, { "geleca", 14 }, { "geleca", 20 } }
+	d, out, arrived, spare, hits = send(full, { 4, 4, 4 })
+	assert(arrived.amount == 10 and spare == 10 and d.mobs[1].notes == 5 and hits[1000] == 3)
+	assert(#d.mobs[1].recent == 5 and d.mobs[1].recent[5] == 13, "memória não veio junto")
+	-- sozinho: nada para recolher, mas ainda bate duas vezes e marca
+	d, out, arrived, spare, hits = send({ { "chefe", 15 } }, { 2 })
+	assert(not arrived and d.mobs[1].notes == 3 and hits[1000] == 2, "onda errada com um só")
+end
+
+-- Se quem ia receber morre no caminho, as notas vão para o próximo mais perto
+do
+	local d = arena({ { "geleca", 8 }, { "geleca", 20 }, { "geleca", -10 } })
+	for _, m in d.mobs do
+		m.state, m.dur = "rest", 99
+	end
+	d.mobs[1].hp = 40 -- morre na volta da onda
+	mark(d.mobs[2], 3)
+	d.hero.mana = 200
+	local who
+	go(d, 3, function(inp, i)
+		inp.skill = if i == 1 then 2 else 0
 	end, function(e)
-		if e.kind == "hit" then
-			hits[e.id] = (hits[e.id] or 0) + 1
+		if e.kind == "noteIn" then
+			who = e.id
 		end
 	end)
-	assert(
-		turned and last <= 40 + 2 + Config.WAVE.REACH + 1.1 and #d.shots == 0,
-		"onda não voltou"
-	)
-	for i = 1, 4 do
-		assert(hits[999 + i] == 2, `onda acertou {hits[999 + i]} vezes o {d.mobs[i].kind}`)
-		assert(d.mobs[i].notes == 1, "nota da onda errada")
-	end
-	for i = 1, 2 do
-		local gap = d.mobs[i].x - d.hero.x
-		assert(gap > 2 and gap < 9, `{d.mobs[i].kind} parou a {gap}`)
-	end
-	assert(d.mobs[3].x > 60 and d.mobs[4].x > 55 and d.hero.mana < 10)
+	assert(who == 1002, `notas perdidas: {who}`)
 end
 
 -- Coro: junto bate mais que separado; um marcado só depende das notas; gasta tudo

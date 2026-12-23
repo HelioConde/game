@@ -225,11 +225,10 @@ local function pickSkill(p, v, h, near)
 	elseif random() > p.skill * 1.05 then
 		return if random() < 0.12 then random(1, bars) else 0
 	end
-	local marked, total, most, foes, low, high = 0, 0, 0, 0, 1e9, -1e9
+	local marked, total, most, foes = 0, 0, 0, 0
 	for _, m in v.mobs do
 		if math.abs(m.x - h.x) < Config.NOTES.SIGHT and m.state ~= "spawn" then
 			foes += 1
-			low, high = math.min(low, m.x), math.max(high, m.x)
 			if m.notes > 0 then
 				marked += 1
 				total += m.notes
@@ -239,20 +238,20 @@ local function pickSkill(p, v, h, near)
 	end
 	-- escolhe um plano (juntar barras ou gastar já) e segue até usar
 	local many = foes >= 3
-	p.goal = p.goal or (if many then random(1, 3) elseif random() < 0.6 then 1 else 3)
+	p.goal = p.goal or (if foes >= 2 then random(1, 3) elseif random() < 0.6 then 1 else 3)
 	local good = {
 		most == 5 or total >= 7,
-		many and high - low > 10 and marked < foes,
+		marked >= 2 and total >= 5, -- junta tudo em um, para o Refrão seguinte
 		marked >= 3 or (foes <= 2 and most == 5),
 	}
 	for level = bars, 1, -1 do
 		if good[level] and (level == p.goal or bars == 3) then
-			p.goal = nil
+			p.goal = if level == 2 then 1 else nil
 			return level
 		end
 	end
-	if not many and p.goal == 2 then
-		p.goal = nil -- o bando acabou: a onda já não compensa
+	if foes < 2 and p.goal == 2 then
+		p.goal = nil -- não há de onde trazer notas
 	end
 	return 0
 end

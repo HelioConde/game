@@ -66,7 +66,7 @@ end
 
 -- Jeitos de jogar: a luta é de verdade, mas a força é escolhida pelo teste.
 local function strong(h)
-	h.hp, h.power = h.maxHp, 12
+	h.hp, h.power = h.maxHp, 40
 	h.mana = math.max(h.mana, 100)
 end
 local function weak(h, d)
@@ -168,6 +168,15 @@ local function resultToCamp(P)
 	same(P.W.client("Result").isOpen(), false, "resultado aberto no acampamento", P)
 	P.did("voltou ao acampamento")
 end
+-- Botão da barra do acampamento: tecla, ou o nome dele no toque.
+local function bar(P, key, name)
+	if P.device == "toque" then
+		P.press(name, true)
+	else
+		P.wait(0.2)
+		P.tap(key)
+	end
+end
 local function closeTop(P, name)
 	local screen = P.W.client(name)
 	P.wait(0.4)
@@ -196,6 +205,66 @@ end
 -- Fluxos ------------------------------------------------------------------------------
 local flows = {}
 
+-- O próprio Roblox de mentira: aceita o que é certo e recusa o que é errado.
+function flows.mentira(device, seed)
+	local P, W = enter(device, seed, {})
+	local GOOD = {
+		"local p = Instance.new('Part') assert(p.Size == Vector3.new(4, 1, 2) and p.CFrame == CFrame.new()) assert(not p.Anchored and p.CanCollide)",
+		"local p = Instance.new('Part') p.Material = Enum.Material.Neon p.Color = Color3.new() p:Destroy() p:Destroy()",
+		"local f = Instance.new('Frame') f.Size = UDim2.fromScale(1, 1) local l = Instance.new('TextLabel') l.Parent = f assert(f:GetChildren()[1] == l and l:IsA('GuiObject'))",
+		"assert(typeof(Instance.new('Folder')) == 'Instance' and typeof(Vector3.zero) == 'Vector3')",
+		"local t = { [Enum.KeyCode.Z] = 1 } assert(t[Enum.KeyCode.Z] == 1)",
+	}
+	local BAD = {
+		{ "Instance.new('Prat')", "não existe" },
+		{ "Instance.new('BasePart')", "não é permitido" },
+		{ "Instance.new('Part').Colour = 1", "não existe" },
+		{ "local x = Instance.new('Part').Foo", "não tem" },
+		{ "Instance.new('Part').Transparency = '1'", "quer Float32" },
+		{ "Instance.new('Part').Size = Vector2.new(1, 1)", "quer Vector3" },
+		{ "Instance.new('Part').Material = Enum.Material.Madeira", "não existe" },
+		{ "Instance.new('Part').Material = Enum.KeyCode.Z", "Enum.KeyCode" },
+		{ "Instance.new('Part').CFrame = CFrame.new(0 / 0, 0, 0)", "NaN" },
+		{ "Instance.new('TextLabel').Text = nil", "veio nil" },
+		{ "Instance.new('Frame').AbsoluteSize = Vector2.new()", "só de leitura" },
+		{ "local p = Instance.new('Part') p:Destroy() p.Transparency = 1", "destruído" },
+		{
+			"local p, f = Instance.new('Part'), Instance.new('Folder') f:Destroy() p.Parent = f",
+			"destruído",
+		},
+		{
+			"local p = Instance.new('Part') p:Destroy() game:GetService('Workspace'):BulkMoveTo({ p }, { CFrame.new() })",
+			"destruído",
+		},
+		{
+			"local p, f = Instance.new('Part'), Instance.new('Folder') p.Parent = f f:Destroy() p.Transparency = 1",
+			"destruído",
+		},
+		{ "game:GetService('Servico')", "não existe" },
+		{ "Instance.new('Part'):Girar()", "não tem" },
+		{ "naoExiste()", "não existe" },
+		{
+			"game:GetService('TweenService'):Create(Instance.new('Part'), TweenInfo.new(1), { Sise = 1 })",
+			"não existe",
+		},
+		{ "require('./NaoExiste')", "não existe" },
+	}
+	for _, code in GOOD do
+		local problem = W.try(code)
+		if problem then
+			P.fail(`recusou o que é certo: {code}\n  {problem}`)
+		end
+	end
+	for _, one in BAD do
+		local problem = W.try(one[1])
+		if not problem then
+			P.fail(`aceitou o que o Roblox recusa: {one[1]}`)
+		elseif not string.find(problem, one[2], 1, true) then
+			P.fail(`recusou {one[1]} pelo motivo errado: {problem}`)
+		end
+	end
+end
+
 -- Primeira vez: entrada, acampamento, dicas, vitória, baú, missão, próxima dificuldade.
 function flows.vitoria(device, seed)
 	local store = {}
@@ -215,6 +284,7 @@ function flows.vitoria(device, seed)
 	win(P)
 	chestThenResult(P, true)
 	local Result = W.client("Result")
+	same(P.find("Nenhuma peça desta vez"), nil, "o baú deu peça e o resultado diz que não", P)
 	P.press("Receber", true)
 	P.see("Recebido", 5)
 	P.did("recebeu uma missão")
@@ -234,11 +304,16 @@ function flows.vitoria(device, seed)
 		return P.dungeon.mission == 2 and not Result.isOpen() and P.dungeon.time > 0.3
 	end)
 	P.did("começou a dificuldade 2 direto do resultado")
-	-- a roupa do baú vale na luta
+	-- o aparelho e o servidor concordam: nível, e a roupa do baú valendo na luta
 	P.god = nil
-	if P.dungeon.hero.maxHp <= 0 or P.dungeon.hero.power < 1 then
-		P.fail("heroína sem atributos")
-	end
+	local now = saved(W)
+	local plus = W.shared("Loot").stats(now.bag)
+	same(
+		P.dungeon.hero.maxHp,
+		W.shared("Progress").maxHp(now) + plus.hp,
+		`vida com a roupa nova (nível {now.level})`,
+		P
+	)
 	P.wait(1)
 	local funnel = 0
 	for _, e in W.sent do
@@ -408,31 +483,29 @@ function flows.telas(device, seed)
 		P.walk(-1)
 		P.wait(1)
 		P.walk(0)
-		-- inventário
-		if device == "toque" then
-			P.press("Inventário", true)
-		else
-			P.tap("bag")
+		-- inventário e personagem
+		for _, one in { { "bag", "Inventário" }, { "person", "Personagem" } } do
+			bar(P, one[1], one[2])
+			P.waitFor(one[2], 2, Wardrobe.isOpen)
+			P.wait(0.3)
+			closeTop(P, "Wardrobe")
+			P.see("JOGAR")
 		end
-		P.waitFor("o inventário", 2, Wardrobe.isOpen)
-		P.wait(0.3)
-		closeTop(P, "Wardrobe")
-		P.see("JOGAR")
-		-- personagem e habilidades
-		P.press("Personagem", true)
-		P.waitFor("a personagem", 2, Wardrobe.isOpen)
-		closeTop(P, "Wardrobe")
-		P.see("JOGAR")
-		P.press("Habilidades", true)
-		P.wait(0.2)
-		-- missões: abre e fecha
-		P.press("Missões", true)
-		P.wait(0.2)
-		P.press("Missões", true)
-		P.wait(0.2)
+		-- habilidades (ainda não há) e a lista de missões, que abre e fecha
+		if device ~= "controle" then
+			bar(P, "skills", "Habilidades")
+			P.wait(0.2)
+			local open = P.find("Floresta Sussurrante") ~= nil
+			for _ = 1, 2 do
+				bar(P, "list", "Missões")
+				P.wait(0.2)
+				open = not open
+				same(P.find("Floresta Sussurrante") ~= nil, open, "lista de missões", P)
+			end
+		end
 		-- menu
 		local Menu = W.client("Menu")
-		P.press("Menu", true)
+		bar(P, "menu", "Menu")
 		P.waitFor("o menu", 2, Menu.isOpen)
 		P.wait(0.4)
 		if P.find("Voltar ao acampamento") then
@@ -485,16 +558,17 @@ function flows.volta(device, seed)
 	P, W = enter(device, seed + 1, store)
 	toCamp(P)
 	P.see(`Pé na Mata`) -- o título da primeira vitória
+	P.see(tostring(before.level))
 	P.did("voltou outro dia")
 	toGate(P)
 	same(P.find("Sua nota"), nil, "resultado velho", P)
 	-- escolhe a dificuldade 1 de novo
+	P.wait(0.5)
 	if device == "toque" then
 		P.press("1", true)
 	else
 		P.tap("left")
 	end
-	P.wait(0.4)
 	startRun(P)
 	same(P.dungeon.mission, 1, "dificuldade escolhida", P)
 	local worn = 0
@@ -582,6 +656,55 @@ function flows.queda(device, seed)
 	P.did("voltou a salvar")
 end
 
+-- Rede lenta e DataStore fora do ar na chegada: joga com a ficha provisória, e a de
+-- verdade entra no lugar quando abre, sem perder o que estava guardado.
+function flows.lento(device, seed)
+	local store = {}
+	local P, W = enter(device, seed, store)
+	toCamp(P)
+	toGate(P)
+	startRun(P)
+	win(P)
+	chestThenResult(P, true)
+	P.wait(1)
+	W.leave()
+	local before = saved(W)
+
+	P, W = enter(device, seed + 1, store, function(W)
+		W.latency = 1.2
+		W.dbDown = true
+	end)
+	toCamp(P)
+	toGate(P)
+	startRun(P)
+	same(P.dungeon.mission, 1, "a ficha provisória começa na dificuldade 1", P)
+	win(P)
+	P.waitFor("o fim da partida com a rede lenta", 15, function()
+		return W.client("Reward").isOpen() or W.client("Result").isOpen()
+	end)
+	if W.client("Reward").isOpen() then
+		chestThenResult(P, false)
+	end
+	P.see("não está sendo salvo")
+	P.did("avisou que não está salvando")
+	W.dbDown = false
+	resultToCamp(P)
+	P.waitFor("a ficha de verdade voltar", 60, function()
+		return P.find("Pé na Mata")
+			and W.modules.client["src/client/Controllers/SaveClient"].status() == "salvo"
+	end)
+	P.wait(2)
+	toGate(P)
+	startRun(P)
+	same(P.dungeon.mission, 2, "dificuldade da ficha de verdade", P)
+	P.wait(1)
+	W.leave()
+	local after = saved(W)
+	same(after.level, before.level, "nível guardado", P)
+	same(#after.bag.items, #before.bag.items, "mochila guardada", P)
+	P.did("nada do que estava guardado se perdeu")
+end
+
 -- Mãos bobas: engasgos, janela sem foco, botões ao acaso em todas as telas.
 function flows.baguncca(device, seed)
 	local P, W = enter(device, seed, {})
@@ -604,7 +727,7 @@ function flows.baguncca(device, seed)
 	}
 	local runs, last = 0, nil
 	P.god = strong
-	local stop = W.now + 150
+	local stop = W.now + 80
 	while W.now < stop do
 		local luck = P.chance()
 		if P.dungeon ~= last then
@@ -634,7 +757,18 @@ flows.bagunca = flows.baguncca
 flows.baguncca = nil
 
 -- Rodar ---------------------------------------------------------------------------------
-local ORDER = { "vitoria", "derrota", "menu", "telas", "volta", "mudo", "queda", "bagunca" }
+local ORDER = {
+	"mentira",
+	"vitoria",
+	"derrota",
+	"menu",
+	"telas",
+	"volta",
+	"mudo",
+	"queda",
+	"lento",
+	"bagunca",
+}
 local flow, device, seed = process.args[1], process.args[2], tonumber(process.args[3] or "") or 1
 
 if flow == "lista" then

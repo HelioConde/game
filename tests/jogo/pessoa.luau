@@ -19,6 +19,9 @@ local KEYS = {
 		menu = "Tab",
 		play = "M",
 		bag = "I",
+		person = "P",
+		skills = "K",
+		list = "Q",
 		gear = "I",
 		worn = "E",
 		up = "Up",
@@ -38,6 +41,7 @@ local KEYS = {
 		menu = "ButtonL1",
 		play = "ButtonY",
 		bag = "ButtonR1",
+		person = "ButtonR1",
 		gear = "ButtonY",
 		worn = "ButtonY",
 		up = "DPadUp",
@@ -49,7 +53,16 @@ local TOUCH_TEXT = { attack = "ATIRAR", jump = "PULO", dash = "CORRE" }
 local GARBAGE = { "nil", "nan", "inf", "table:", "function:", "%{", "%}", "Enum%." }
 
 function Pessoa.new(W, device, seed)
-	local P = { W = W, device = device, dungeon = nil, god = nil, hitch = 0, rate = 1 / 30, steps = {}, seen = {} }
+	local P = {
+		W = W,
+		device = device,
+		dungeon = nil,
+		god = nil,
+		hitch = 0,
+		rate = 1 / 30,
+		steps = {},
+		seen = {},
+	}
 	local random = seed
 	-- sorteio próprio: não mexe no do jogo
 	local function chance()
@@ -123,9 +136,14 @@ function Pessoa.new(W, device, seed)
 	end
 	function P.waitFor(what, seconds, ready)
 		local stop = W.now + seconds
+		local before = P.rate
+		if seconds >= 15 then
+			P.rate = 1 / 12 -- espera longa: menos quadros
+		end
 		while true do
 			local value = ready()
 			if value then
+				P.rate = before
 				return value
 			end
 			if W.now >= stop then
@@ -141,7 +159,11 @@ function Pessoa.new(W, device, seed)
 		local list = W.texts()
 		for i = #list, 1, -1 do
 			local t = list[i]
-			if if exact then t.text == text else string.find(t.text, text, 1, true) then
+			if
+				if exact
+					then t.text == text
+					else string.find(string.lower(t.text), string.lower(text), 1, true)
+			then
 				return t
 			end
 		end
@@ -181,6 +203,7 @@ function Pessoa.new(W, device, seed)
 	end
 	-- Aperta o botão com este texto, com o dedo ou o mouse, no lugar em que ele está.
 	function P.press(text, exact)
+		P.wait(0.25) -- ninguém aperta no mesmo instante em que o botão aparece
 		local t = P.waitFor(`o botão "{text}"`, 4, function()
 			return P.find(text, exact)
 		end)
@@ -196,7 +219,8 @@ function Pessoa.new(W, device, seed)
 	P.clickAt = clickAt
 	-- Aperta uma ação pelo jeito do aparelho.
 	function P.tap(action)
-		local key = keys[action]
+		P.wait(0.1)
+		local key = assert(keys[action], `não há tecla para {action} em {device}`)
 		local kind = if device == "controle" then "Gamepad1" else nil
 		W.keyDown(key, kind)
 		P.wait(0.05)

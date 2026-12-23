@@ -19,7 +19,8 @@ local GOLD = Color3.fromRGB(255, 210, 74)
 local TEAL = Color3.fromRGB(60, 224, 240)
 local WHITE = Color3.new(1, 1, 1)
 local Z = 2.6 -- à frente dos monstros
-local HIDDEN = CFrame.new(0, -500, 0)
+-- Bem abaixo da tela, e longe de -500: ali o Roblox começa a apagar peças.
+local HIDDEN = CFrame.new(0, -200, 0)
 
 -- Notas
 local NOTE = Vector3.new(0.55, 0.55, 0.2)
@@ -95,7 +96,17 @@ function Echo.pluck(at: Vector3)
 	Audio.play("corda_forte")
 end
 
+local away: { [BasePart]: boolean } = {} -- já está guardada: não precisa mover de novo
+
 local function put(part: BasePart, cf: CFrame)
+	if cf == HIDDEN then
+		if away[part] then
+			return
+		end
+		away[part] = true
+	else
+		away[part] = nil
+	end
 	table.insert(parts, part)
 	table.insert(frames, cf)
 end

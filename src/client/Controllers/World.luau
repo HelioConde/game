@@ -31,6 +31,7 @@ local SKY_BANDS = 9
 local MOTES = 18
 local MOTE_W, MOTE_H = 90, 34 -- área em volta da câmera em que eles dão a volta
 local NEARBY = 46 -- o que se mexe sozinho fora disto fica parado
+local AHEAD = 50 -- um trecho da fase entra no mundo a esta distância da câmera
 
 type Slot = { index: number, parts: { Part }, art: Art, alpha: number, k: number }
 type Lane = {
@@ -45,6 +46,7 @@ type Lane = {
 }
 type FarPart = { part: Part, shape: Shape, base: CFrame }
 type FarSet = {
+	folder: Folder,
 	parts: { FarPart },
 	list: { BasePart },
 	frames: { CFrame },
@@ -56,12 +58,15 @@ type Scene = {
 	folder: Folder,
 	length: number,
 	far: { FarSet },
+	farHome: Folder,
 	map: { Lane },
 	front: { Lane },
 	sky: { Part },
 	disc: { Part },
 	motes: { Part },
 	movers: { Scenery.Mover },
+	zones: { Scenery.Zone },
+	stageHome: Folder,
 	panel: Part?,
 	pictures: { { theme: number, label: ImageLabel } },
 	mix: number,
@@ -173,12 +178,15 @@ local function build(place: Place): Scene
 		folder = folder,
 		length = place.room * #place.themes,
 		far = {},
+		farHome = newFolder(folder, "Longe"),
 		map = {},
 		front = {},
 		sky = {},
 		disc = {},
 		motes = {},
 		movers = {},
+		zones = {},
+		stageHome = newFolder(folder, "Fase"),
 		panel = nil,
 		pictures = {},
 		mix = 0,
@@ -197,12 +205,18 @@ local function build(place: Place): Scene
 	end
 	buildPictures(new)
 
-	local far = newFolder(folder, "Longe")
+	local far = new.farHome
 	for i, draw in place.far do
-		local set: FarSet =
-			{ parts = {}, list = {}, frames = {}, middle = (i - 0.5) * place.room, shown = -1 }
+		local set: FarSet = {
+			folder = newFolder(far, `{i}`),
+			parts = {},
+			list = {},
+			frames = {},
+			middle = (i - 0.5) * place.room,
+			shown = -1,
+		}
 		for n, s in draw() do
-			local p = Scenery.part(far)
+			local p = Scenery.part(set.folder)
 			Scenery.shape(p, s, 1, 0.6)
 			p.Transparency = 1
 			table.insert(set.parts, {
@@ -240,7 +254,8 @@ local function build(place: Place): Scene
 		p.Size = Vector3.new(size * 1.5, size, 0.1)
 		new.motes[i] = p
 	end
-	new.movers = place.stage(newFolder(folder, "Fase"))
+	local movers, zones = place.stage(new.stageHome)
+	new.movers, new.zones = movers, zones or {}
 	return new
 end
 
@@ -280,6 +295,7 @@ local function dyeAll(x: number)
 	for n, band in scene.sky do
 		band.Color = colors.haze:Lerp(colors.sky, (n - 1) / (SKY_BANDS - 1))
 	end
+	local longe = scene.farHome
 	for n, set in scene.far do
 		local shown = if n == i then 1 - m elseif n == j then m else 0
 		for _, one in set.parts do
@@ -289,6 +305,11 @@ local function dyeAll(x: number)
 			end
 		end
 		set.shown = shown
+		-- o fundo de outra fase sai do mundo em vez de ficar invisível
+		local home = if shown > 0 then longe else nil
+		if set.folder.Parent ~= home then
+			set.folder.Parent = home
+		end
 	end
 	for _, lane in scene.map do
 		local power = a.beams + (b.beams - a.beams) * m
@@ -357,6 +378,12 @@ local function moveMap(camX: number)
 	for _, lane in scene.map do
 		local first = math.ceil(camX * (1 - lane.follow) / lane.step - #lane.slots / 2)
 		local changed = lane.follow ~= 0
+		if not changed and lane.slots[first % #lane.slots + 1].index == first then
+			local last = first + #lane.slots - 1
+			if lane.slots[last % #lane.slots + 1].index == last then
+				continue -- presa ao mapa e com todos os desenhos no lugar
+			end
+		end
 		local count = 0
 		for index = first, first + #lane.slots - 1 do
 			local slot = lane.slots[index % #lane.slots + 1]
@@ -376,6 +403,17 @@ local function moveMap(camX: number)
 		end
 		if changed then
 			bulk(lane.parts, lane.frames)
+		end
+	end
+end
+
+-- Só o trecho da fase perto da câmera fica no mundo.
+local function moveZones(camX: number)
+	for _, zone in scene.zones do
+		local near = camX > zone.from - AHEAD and camX < zone.to + AHEAD
+		local home = if near then scene.stageHome else nil
+		if zone.folder.Parent ~= home then
+			zone.folder.Parent = home
 		end
 	end
 end
@@ -556,57 +594,91 @@ end
 
 -- Cópia de cabeça para baixo de um boneco, para o chão espelhado da entrada. Bloco
 -- e cunha são iguais dos dois lados em X, então basta espelhar os eixos.
+-- Só ganha cópia a peça cujo reflexo cabe na tela: as pernas, e não o corpo todo.
+local RECHECK = 0.5 -- segundos entre uma conferida e outra se o boneco trocou de roupa
 local reflected: Model? = nil
-local copies: { BasePart } = {}
+local originals: { Part } = {}
+local copies: { [number]: Part } = {}
+local reflecting: { BasePart } = {}
 local copyFrames: { CFrame } = {}
-local originals: { BasePart } = {}
+local checkIn = 0
 
 local function clearMirror()
 	for _, p in copies do
 		p:Destroy()
 	end
 	table.clear(copies)
-	table.clear(copyFrames)
 	table.clear(originals)
+	checkIn = 0
 end
 
-local function moveMirror()
+local function findOriginals(model: Model)
+	local count, same = 0, true
+	local kids = model:GetChildren()
+	for _, p in kids do
+		if p:IsA("Part") then
+			count += 1
+			same = same and originals[count] == p
+		end
+	end
+	if same and count == #originals then
+		return
+	end
+	clearMirror() -- trocou de roupa
+	for _, p in kids do
+		if p:IsA("Part") then
+			table.insert(originals, p)
+		end
+	end
+end
+
+local function moveMirror(dt: number)
 	local model = reflected
 	if not model then
 		return
 	end
-	local parts: { BasePart } = {}
-	for _, p in model:GetChildren() do
-		if p:IsA("BasePart") then
-			table.insert(parts, p)
-		end
+	checkIn -= dt
+	if checkIn <= 0 then
+		findOriginals(model)
+		checkIn = RECHECK
 	end
-	if #parts ~= #originals then
-		clearMirror() -- trocou de roupa
-		for i, p in parts do
-			local copy = Scenery.part(scene.folder)
+	local camera = Workspace.CurrentCamera
+	local eye = camera.CFrame.Position
+	local bottom = eye.Y - eye.Z * math.tan(math.rad(camera.FieldOfView / 2))
+	table.clear(reflecting)
+	table.clear(copyFrames)
+	for i, p in originals do
+		local cf, size = p.CFrame, p.Size
+		local at = cf.Position
+		if -at.Y + size.Magnitude / 2 < bottom - 0.5 then
+			continue -- abaixo da tela
+		end
+		local known: Part? = copies[i]
+		local copy = known or Scenery.part(scene.folder)
+		if not known then
 			copy.Transparency = 0.72
-			copies[i], originals[i], copyFrames[i] = copy, p, CFrame.identity
+			copy.Shape = p.Shape
+			copies[i] = copy
 		end
-	end
-	for i, p in parts do
-		local copy = copies[i] :: Part
-		local shape = (p :: Part).Shape
-		if copy.Shape ~= shape then
-			copy.Shape = shape
+		if copy.Size ~= size then
+			copy.Size = size
 		end
-		copy.Size = p.Size
-		copy.Color = p.Color
-		local cf = p.CFrame
-		local at, right, up = cf.Position, cf.RightVector, cf.UpVector
-		copyFrames[i] = CFrame.fromMatrix(
-			Vector3.new(at.X, -at.Y, at.Z),
-			Vector3.new(-right.X, right.Y, -right.Z),
-			Vector3.new(up.X, -up.Y, up.Z)
+		if copy.Color ~= p.Color then
+			copy.Color = p.Color
+		end
+		local right, up = cf.RightVector, cf.UpVector
+		table.insert(reflecting, copy)
+		table.insert(
+			copyFrames,
+			CFrame.fromMatrix(
+				Vector3.new(at.X, -at.Y, at.Z),
+				Vector3.new(-right.X, right.Y, -right.Z),
+				Vector3.new(up.X, -up.Y, up.Z)
+			)
 		)
 	end
-	if #copies > 0 then
-		bulk(copies, copyFrames)
+	if #reflecting > 0 then
+		bulk(reflecting, copyFrames)
 	end
 end
 
@@ -656,11 +728,12 @@ function World.update(camX: number, dt: number, avoid: { number }?)
 		moveSky(camX)
 		moveFar(camX)
 		moveMap(camX)
+		moveZones(camX)
 	end
 	moveAmbient(camX, dt)
 	moveFront(camX, dt, avoid)
 	movePanel()
-	moveMirror()
+	moveMirror(dt)
 end
 
 return World

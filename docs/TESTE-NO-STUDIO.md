@@ -1,4 +1,4 @@
-# Primeiro teste no Roblox Studio
+# Teste 2 no Roblox Studio
 
 O jogo nunca rodou no Roblox de verdade. Até aqui foi testado só num simulador, neste computador. Este teste mostra o que o simulador não mostra: som, luz, velocidade e toque.
 
@@ -6,11 +6,11 @@ Leva uns 15 minutos. **Se algo der errado, não tente consertar:** mande o que e
 
 ## 1. Abrir
 1. No computador, abra o **Roblox Studio** e entre na sua conta.
-2. **File > Open from File** (Arquivo > Abrir) e escolha o arquivo `.rbxl` que enviei.
+2. **File > Open from File** (Arquivo > Abrir) e escolha `Aventura-teste2.rbxl` (no GitHub, fica na pasta `versoes`).
 3. Abra a janela **Output** (no menu **Window** ou **View**). É nela que os erros aparecem, em vermelho.
 4. Aperte **Play** (ou F5).
 
-**O que deve acontecer:** em poucos segundos aparecem a floresta, a Lia e a ficha da masmorra com o botão JOGAR.
+**O que deve acontecer:** em poucos segundos aparece a tela de entrada com a Lia. **Iniciar** leva ao acampamento. Lá, **JOGAR** (ou M, ou o portal) abre o mapa, e **Iniciar** começa a luta.
 É normal agora: o aviso "sem DataStore" no Output e, no fim da partida, "o progresso não está sendo salvo". O jogo funciona, só não salva (parte 8).
 
 ## 2. Jogar no computador
@@ -21,10 +21,11 @@ Marque o que funcionou:
 - [ ] **Espaço** pula. Duas vezes: pulo duplo.
 - [ ] **Z** ou clique atira. Segurar e soltar faz o especial.
 - [ ] **Shift** ou **K** corre e atravessa o golpe vermelho.
-- [ ] **1, 2 e 3** soltam os especiais quando há mana.
+- [ ] **1, 2 e 3** soltam Refrão, Vai e Volta e Coro quando há mana. Primeiro acerte flechas: elas deixam notas nos monstros.
+- [ ] **Tab** abre o menu e pausa a luta.
 - [ ] **Rodinha do mouse** aproxima e afasta.
 - [ ] O chat e a lista de jogadores do Roblox não aparecem por cima do jogo.
-- [ ] Os botões respondem ao clique: JOGAR, EQUIPAMENTO e o X que fecha.
+- [ ] Os botões respondem ao clique: JOGAR, Iniciar, Equipamento e o X que fecha.
 
 Se o Windows perguntar sobre "teclas de aderência" ao apertar Shift várias vezes, responda Não e use o K.
 
@@ -40,12 +41,12 @@ Ligue o som. Diga o que achou de cada um: bom, ruim ou mudo.
 
 - [ ] tiro · [ ] acerto · [ ] chute · [ ] especial · [ ] monstro morrendo · [ ] pulo · [ ] subir de nível · [ ] vitória
 
-São sons provisórios. Eu não consigo ouvir daqui, então sua opinião é a única.
+São sons prontos do Roblox, e ainda **sem música**. Os sons originais só tocam depois que você enviar os 5 arquivos pela sua conta (`docs/SOM.md`).
 
 ## 5. Jogar até o fim
 - [ ] Passar as 4 salas e vencer o chefe.
 - [ ] O baú abre e mostra as peças.
-- [ ] EQUIPAMENTO troca a roupa da Lia na hora.
+- [ ] Equipamento troca a roupa da Lia na hora.
 - [ ] A tela de resultado mostra nota, tempo e XP.
 - [ ] Jogar de novo funciona.
 

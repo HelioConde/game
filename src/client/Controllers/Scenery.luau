@@ -62,6 +62,7 @@ export type Layer = {
 	draw: { (n: number) -> Art }, -- um por tema
 	light: boolean?, -- facho de luz: a força vem do tema
 }
+export type Zone = { folder: Folder, from: number, to: number }
 export type Place = {
 	name: string,
 	themes: { Theme },
@@ -72,7 +73,8 @@ export type Place = {
 	tops: { (n: number) -> Art }?,
 	bottoms: { (n: number) -> Art }?,
 	cross: { (n: number) -> Art }?,
-	stage: (parent: Folder) -> { Mover }, -- chão e objetos do plano da luta
+	-- Chão e objetos do plano da luta. Os trechos (zonas) longe da câmera saem do mundo.
+	stage: (parent: Folder) -> ({ Mover }, { Zone }?),
 	dust: number?, -- tamanho dos ciscos no ar; 1 é o normal
 }
 

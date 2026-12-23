@@ -516,8 +516,8 @@ local CROSS: { (number) -> Art } = {
 
 local slab, hang = Scenery.slab, Scenery.hang
 
-local function buildGround(parent: Instance)
-	for i = 1, ROOMS do
+local function buildGround(homes: { Folder })
+	for i, parent in homes do
 		local t = pick(THEMES, i)
 		local x1 = if i == 1 then -MARGIN else (i - 1) * WIDTH
 		local x2 = if i == ROOMS then LENGTH + MARGIN else i * WIDTH
@@ -532,8 +532,9 @@ end
 
 -- Plataforma: tampo claro e fino em p.y, tábua embaixo e apoios apagados atrás,
 -- para ficar claro que dá para passar por baixo e subir.
-local function buildPlatforms(parent: Instance)
+local function buildPlatforms(homes: { Folder })
 	for i, room in Stage.rooms do
+		local parent = homes[i]
 		local t = pick(THEMES, i)
 		local x0 = (i - 1) * WIDTH
 		local colors = Scenery.colors(t, t, 0)
@@ -555,6 +556,8 @@ local function buildPlatforms(parent: Instance)
 		end
 	end
 end
+
+local GATE_HALF = 12 -- quanto o portal entra na sala seguinte
 
 -- Portal de duas árvores com copa: marca onde começa a próxima sala.
 local function buildGate(parent: Instance, movers: { Scenery.Mover }, x: number, a: Theme, b: Theme)
@@ -655,11 +658,25 @@ local PROPS: { (Pen) -> () } = {
 	end,
 }
 
-local function build(parent: Folder): { Scenery.Mover }
+-- Cada sala numa pasta: World deixa no mundo só as que estão perto da câmera.
+local function build(stage: Folder): ({ Scenery.Mover }, { Scenery.Zone })
 	local movers: { Scenery.Mover } = {}
-	buildGround(parent)
-	buildPlatforms(parent)
+	local homes: { Folder } = {}
+	local zones: { Scenery.Zone } = {}
 	for i = 1, ROOMS do
+		local home = Instance.new("Folder")
+		home.Name = `Sala{i}`
+		home.Parent = stage
+		homes[i] = home
+		zones[i] = {
+			folder = home,
+			from = if i == 1 then -math.huge else (i - 1) * WIDTH,
+			to = if i == ROOMS then math.huge else i * WIDTH + GATE_HALF,
+		}
+	end
+	buildGround(homes)
+	buildPlatforms(homes)
+	for i, parent in homes do
 		local t = pick(THEMES, i)
 		local colors = Scenery.colors(t, t, 0)
 		local x0 = (i - 1) * WIDTH
@@ -675,7 +692,7 @@ local function build(parent: Folder): { Scenery.Mover }
 			buildGate(parent, movers, i * WIDTH, t, pick(THEMES, i + 1))
 		end
 	end
-	return movers
+	return movers, zones
 end
 
 -- Um item por sala, mesmo que Stage tenha mais salas que visuais.

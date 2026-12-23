@@ -398,7 +398,7 @@ return {
 	POTION_CHANCE = 0.16,
 	POTION_HEAL = 15,
 
-	SECOND_POWER = 1.13, -- dano na dificuldade 2: meio degrau, para não ser um paredão
+	SECOND_POWER = 1.16, -- dano na dificuldade 2: meio degrau, para não ser um paredão
 	MAX_ATTACKERS = 2, -- quantos monstros investem ao mesmo tempo
 	MAX_SHOOTERS = 1, -- e quantos atiram
 	ARMOR_TIME = 1.5, -- depois de apanhar demais, avança sem cambalear
@@ -435,16 +435,16 @@ return {
 	},
 	-- Refrão: cada nota repete um dos últimos golpes que aquele monstro levou
 	REFRAIN = { DELAY = 0.5, GAP = 0.12, POWER = 1.42, STUN = 0.25 },
-	-- Vai e Volta: onda que vai, volta e traz os marcados
+	-- Vai e Volta: a onda vai até a parede e, na volta, recolhe as notas de todos à
+	-- frente e entrega ao monstro mais perto da Lia
 	WAVE = {
-		OUT = 40,
-		BACK = 40,
-		SPEED = 62,
-		REACH = 34,
-		TALL = 5, -- alcance para cima e para baixo
-		PULL = 5, -- a que distância dela os marcados param
-		NOTES = 1,
-		STUN = 0.5,
+		OUT = 34,
+		BACK = 24,
+		SPEED = 72,
+		TALL = 5, -- alcance do dano para cima e para baixo; as notas vêm de qualquer altura
+		NOTES = 1, -- deixa em cada um na ida
+		SPARE = 24, -- dano de cada nota que não cabe em quem recebe
+		STUN = 0.4,
 	},
 	-- Coro: cada marcado solta uma onda; quem é pego por várias leva mais
 	CHORUS = {

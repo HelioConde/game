@@ -57,7 +57,16 @@ end
 ------------------------------------------------------------------- blocos
 
 -- Bloco brilhante que fica com quem pediu (flechas, poções, avisos no chão).
+-- Quem terminou de usar devolve com Fx.free, e a próxima flecha usa a mesma peça.
+local STOCK = 60
+local stock: { Part } = {}
+
 function Fx.block(size: Vector3, color: Color3): Part
+	local old = table.remove(stock)
+	if old then
+		old.Size, old.Color = size, color
+		return old
+	end
 	local p = Instance.new("Part")
 	p.Anchored = true
 	p.CanCollide = false
@@ -70,15 +79,43 @@ function Fx.block(size: Vector3, color: Color3): Part
 	return p
 end
 
+-- Devolve uma peça de Fx.block, do jeito que ela nasceu.
+function Fx.free(part: Part)
+	part.Parent = nil
+	if #stock >= STOCK then
+		part:Destroy()
+		return
+	end
+	part.CFrame = CFrame.new(0, -200, 0)
+	part:ClearAllChildren()
+	part.Transparency = 0
+	part.Shape = Enum.PartType.Block
+	part.Material = Enum.Material.Neon
+	part.Name = "Part"
+	table.insert(stock, part)
+end
+
 local POOL = 160
-type Slot = { part: Part, use: number, tween: Tween? }
+type Slot = { part: Part, use: number, tween: Tween?, busy: boolean }
 local slots: { Slot } = {}
 local cursor = 0
 local folder: Folder? = nil
 
--- Próxima peça, em rodízio: a escolhida é sempre a usada há mais tempo.
+-- Próxima peça: uma que já terminou; sem nenhuma livre, faz outra; com o estoque
+-- cheio, tira a usada há mais tempo.
 local function take(size: Vector3, color: Color3): Slot
-	cursor = cursor % POOL + 1
+	local count = #slots
+	local found = false
+	for _ = 1, count do
+		cursor = cursor % count + 1
+		if not slots[cursor].busy then
+			found = true
+			break
+		end
+	end
+	if not found then
+		cursor = if count < POOL then count + 1 else cursor % POOL + 1
+	end
 	local known: Slot? = slots[cursor]
 	local slot: Slot
 	if known and known.part.Parent then
@@ -90,7 +127,7 @@ local function take(size: Vector3, color: Color3): Slot
 			f.Parent = Workspace
 			folder = f
 		end
-		slot = { part = Fx.block(size, color), use = 0, tween = nil }
+		slot = { part = Fx.block(size, color), use = 0, tween = nil, busy = true }
 		slot.part.Parent = folder
 		slots[cursor] = slot
 	end
@@ -99,6 +136,7 @@ local function take(size: Vector3, color: Color3): Slot
 		old:Cancel()
 	end
 	slot.use += 1
+	slot.busy = true
 	slot.part.Size = size
 	slot.part.Color = color
 	return slot
@@ -136,6 +174,7 @@ local function fly(
 			if slot.use == use then
 				part.Transparency = 1
 				slot.tween = nil
+				slot.busy = false
 			end
 		end)
 	end
