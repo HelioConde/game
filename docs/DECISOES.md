@@ -83,3 +83,4 @@ A camada da frente nunca pode esconder inimigo, tiro, aviso de golpe ou botão. 
 
 ## História da Lia, contada pelo dono
 - Mundo élfico que ama música; sem flechas numa caçada, puxou a corda vazia e a vibração virou uma flecha sonora; foi abençoada por um dos deuses da música. Texto e consequências em [HISTORIA.md](HISTORIA.md).
+- **Povo: elfos.** Na cidade dos elfos, a Lia é a única que usa o poder da música hoje. O nome da deusa fica em aberto. Orelha pontuda liberada.
