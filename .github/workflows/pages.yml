@@ -1,0 +1,44 @@
+# Vai para .github/workflows/pages.yml do repositorio ReArea, com a pasta site/ na raiz (e a publicar/ do montar.sh).
+# Publica SO site/: a apresentacao em /ReArea/ e o painel em /ReArea/admin/. O resto do repositorio nao entra.
+name: Publicar site
+
+on:
+  push:
+    branches: [main]
+    paths: [site/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page_url }}
+    steps:
+      # Presas pelo commit: uma etiqueta trocada nao muda o que roda aqui.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: site
+      # So impede publicar no Pages. O repositorio e publico: depois do push a chave ja vazou, e tem de ser trocada.
+      # A mesma busca roda antes, no montar.sh.
+      - name: Parar se faltar algo ou houver chave secreta
+        run: |
+          test -s site/admin/index.html
+          if grep -raliE 'sb_secret_|sbp_[a-z0-9]{20,}|service_role|eyJ[a-z0-9_-]{10,}\.eyJ|gh[pousr]_[a-z0-9]{30,}|github_pat_|BEGIN [A-Z ]*PRIVATE KEY' site; then exit 1; fi
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - id: site
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
