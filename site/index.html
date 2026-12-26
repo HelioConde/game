@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; media-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Re:Aria, RPG de ação 2D no Roblox</title>
 <meta name="description" content="Lia é uma arqueira elfa que luta com música. RPG de ação 2D de lado, sozinho ou em grupo de até 3. Em desenvolvimento, em breve no Roblox.">
@@ -39,6 +39,12 @@
     </div></div>
   </div>
 </header>
+
+<audio id="musica" src="som/tema.mp3" preload="none" loop></audio>
+<button class="musica" type="button" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path class="tocar" d="M7 4l13 8-13 8z"/><path class="pausar" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
+  <span>Ouvir a música</span>
+</button>
 
 <main id="conteudo">
 

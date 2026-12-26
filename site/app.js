@@ -19,3 +19,22 @@ function pontas() {
 caminho.addEventListener("scroll", pontas, { passive: true });
 addEventListener("resize", pontas);
 pontas();
+
+const musica = document.getElementById("musica");
+const botaoMusica = document.querySelector(".musica");
+const textoMusica = botaoMusica.querySelector("span");
+musica.volume = 0.5;
+botaoMusica.hidden = false;
+function mostrarMusica() {
+  botaoMusica.classList.toggle("tocando", !musica.paused);
+  textoMusica.textContent = musica.paused ? "Ouvir a música" : "Pausar a música";
+}
+musica.addEventListener("play", mostrarMusica);
+musica.addEventListener("pause", mostrarMusica);
+botaoMusica.addEventListener("click", () => {
+  if (!musica.paused) return musica.pause();
+  musica.play().catch(() => {
+    mostrarMusica();
+    textoMusica.textContent = "Não tocou. Tentar de novo";
+  });
+});
