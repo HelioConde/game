@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Re:Aria, RPG de ação 2D no Roblox</title>
+<meta name="description" content="Lia é uma arqueira elfa que luta com música. RPG de ação 2D de lado, sozinho ou em grupo de até 3. Em desenvolvimento, em breve no Roblox.">
+<meta name="theme-color" content="#161d38">
+<link rel="canonical" href="https://helioconde.github.io/ReArea/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:url" content="https://helioconde.github.io/ReArea/">
+<meta property="og:title" content="Re:Aria">
+<meta property="og:description" content="Uma arqueira elfa que luta com música. RPG de ação 2D, em breve no Roblox.">
+<meta property="og:image" content="https://helioconde.github.io/ReArea/img/compartilhar.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="O nome Re:Aria e a Lia atirando uma flecha de som com o arco-harpa.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icone.png" type="image/png">
+<link rel="stylesheet" href="estilo.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+
+<header class="abertura">
+  <picture class="cena">
+    <source media="(max-width: 760px)" srcset="img/abertura-celular.webp" width="720" height="1200">
+    <img src="img/abertura.webp" width="1920" height="1200" alt="De noite, num vale com lanternas, a Lia puxa a corda do arco-harpa e solta flechas de som contra dois espíritos. O slime azul dela espera ao lado." fetchpriority="high">
+  </picture>
+  <div class="chamada">
+    <h1><img src="img/nome.svg" width="640" height="190" alt="Re:Aria"></h1>
+    <div class="placa"><div>
+      <p class="frase">RPG de ação 2D de lado no Roblox, para jogar sozinho ou em grupo de até 3.</p>
+      <p class="situacao">Em desenvolvimento, em breve no Roblox.</p>
+    </div></div>
+  </div>
+</header>
+
+<main id="conteudo">
+
+<section class="historia" aria-labelledby="t-historia">
+  <img src="img/lia.webp" width="520" height="820" loading="lazy" alt="Lia de corpo inteiro: cabelo azul-petróleo, orelhas de elfa, túnica branca e azul e o arco em forma de harpa.">
+  <div>
+    <h2 id="t-historia">O arco da Lia não tem flechas. Tem cordas.</h2>
+    <p>Um dia, no meio de uma caçada, as flechas acabaram. No desespero, ela puxou o arco vazio. Saiu um som, e a vibração virou uma flecha.</p>
+    <p>Hoje a Lia é a única da cidade dos elfos que luta com música. E tem um mistério para resolver: os slimes do bosque sempre foram mansos. Por que agora os monstros atacam quem passa?</p>
+  </div>
+</section>
+
+<section class="golpes" aria-labelledby="t-golpes">
+  <h2 id="t-golpes">Cada acerto deixa uma nota</h2>
+  <p class="intro">Os losangos em cima dos monstros são notas musicais. Encha de notas e solte a habilidade na hora certa.</p>
+  <ul>
+    <li>
+      <img src="img/golpe-flecha.webp" width="960" height="600" loading="lazy" alt="Lia atira uma flecha de som num slime que já tem notas em cima dele.">
+      <h3>Flechas de som</h3>
+      <p>São 5 tiros em sequência no chão e 3 no ar. O último é o mais forte.</p>
+    </li>
+    <li>
+      <img src="img/golpe-chute.webp" width="960" height="600" loading="lazy" alt="Lia chuta um golem de pedra, que sai voando de costas.">
+      <h3>Chute</h3>
+      <p>O monstro colou? Corra até ele e ataque: o chute joga o bicho para cima.</p>
+    </li>
+    <li>
+      <img src="img/golpe-esquiva.webp" width="960" height="600" loading="lazy" alt="Lia se abaixa e corre com o arco para trás.">
+      <h3>Esquiva</h3>
+      <p>O chão fica vermelho antes do golpe. Saia na hora exata e o próximo tiro deixa 3 notas.</p>
+    </li>
+    <li>
+      <img src="img/golpe-habilidade.webp" width="960" height="600" loading="lazy" alt="Lia canta e ondas de som levantam um espírito do chão.">
+      <h3>Habilidades</h3>
+      <p>O Refrão repete os golpes que o monstro já levou. O Vai e Volta junta as notas de todos em um só. O Coro faz a floresta cantar e machuca todos em volta.</p>
+    </li>
+  </ul>
+</section>
+
+<section class="fases" aria-labelledby="t-fases">
+  <div class="topo">
+    <div>
+      <h2 id="t-fases">Dez fases na Floresta Sussurrante</h2>
+      <p class="intro">Ande para o lado e veja o caminho. Cada fase tem seus monstros e um chefe no fim.</p>
+    </div>
+    <div class="setas" hidden>
+      <button type="button" data-lado="-1" aria-label="Fase anterior" aria-controls="caminho"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+      <button type="button" data-lado="1" aria-label="Próxima fase" aria-controls="caminho"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+    </div>
+  </div>
+  <div id="caminho" class="caminho" tabindex="0" role="region" aria-label="As dez fases, da primeira à última. Role para o lado.">
+    <ol>
+      <li>
+        <img src="img/fase-bosque-dos-slimes.webp" width="1280" height="720" loading="lazy" alt="Cena da fase: um slime azul gigante de coroa, entre árvores claras.">
+        <div><h3><span class="numero"><span class="so-leitor">Fase </span>1</span> Bosque dos Slimes</h3>
+        <p>Slimes azuis e roxos entre bétulas e uma cachoeira.</p>
+        <p class="chefe">Chefe: Rei das Gelecas</p></div>
+      </li>
+      <li>
+        <img src="img/fase-refugio-dos-guaxinins.webp" width="1280" height="720" loading="lazy" alt="Cena da fase: um guaxinim forte com mochila de cristais, em meio a troncos cor de laranja.">
+        <div><h3><span class="numero"><span class="so-leitor">Fase </span>2</span> Refúgio dos Guaxinins</h3>
+        <p>Ladrões de máscara no alto das árvores.</p>
+        <p class="chefe">Chefe: Guaxinim Alfa</p></div>
+      </li>
+      <li>
+        <img src="img/fase-clareira-dos-cogumelos.webp" width="1280" height="720" loading="lazy" alt="Cena da fase: um cogumelo roxo enorme e bravo, numa clareira lilás.">
+        <div><h3><span class="numero"><span class="so-leitor">Fase </span>3</span> Clareira dos Cogumelos</h3>
+        <p>Cogumelos rosas e roxos do tamanho de casas.</p>
+        <p class="chefe">Chefe: Micélio Colossal</p></div>
+      </li>
+      <li>
+        <img src="img/fase-colmeia-silvestre.webp" width="1280" height="720" loading="lazy" alt="Cena da fase: uma abelha rainha voando diante de favos dourados.">
+        <div><h3><span class="numero"><span class="so-leitor">Fase </span>4</span> Colmeia Silvestre</h3>
+        <p>Besouros e vespas numa floresta de favos.</p>
+        <p class="chefe">Chefe: Matriarca da Colmeia</p></div>
+      </li>
+      <li>
+        <img src="img/fase-bosque-ancestral.webp" width="1280" height="720" loading="lazy" alt="Cena da fase: uma árvore gigante com braços de madeira e copa dourada.">
+        <div><h3><span class="numero"><span class="so-leitor">Fase </span>5</span> Bosque Ancestral</h3>
+        <p>A parte mais velha da mata, com raízes por todo lado.</p>
+        <p class="chefe">Chefe: Carvalhão Ancião</p></div>
+      </li>
+      <li>
+        <img src="img/fase-gruta-dos-cristais.webp" width="1280" height="720" loading="lazy" alt="Cena da fase: um golem de pedra coberto de cristais coloridos, numa caverna roxa.">
+        <div><h3><span class="numero"><span class="so-leitor">Fase </span>6</span> Gruta dos Cristais</h3>
+        <p>Golens de pedra guardam uma caverna que brilha.</p>
+        <p class="chefe">Chefe: Colosso Prismático</p></div>
+      </li>
+      <li>
+        <img src="img/fase-vale-dos-espiritos.webp" width="1280" height="720" loading="lazy" alt="Cena da fase: um espírito azul com chifres de cervo, entre lanternas acesas.">
+        <div><h3><span class="numero"><span class="so-leitor">Fase </span>7</span> Vale dos Espíritos</h3>
+        <p>Lanternas acesas, névoa e espíritos verdes e violetas.</p>
+        <p class="chefe">Chefe: Espectro Ancestral</p></div>
+      </li>
+      <li>
+        <img src="img/fase-jardim-selvagem.webp" width="1280" height="720" loading="lazy" alt="Cena da fase: uma flor vermelha com dentes, num jardim cor-de-rosa.">
+        <div><h3><span class="numero"><span class="so-leitor">Fase </span>8</span> Jardim Selvagem</h3>
+        <p>Flores enormes, espinhos e plantas com dentes.</p>
+        <p class="chefe">Chefe: Flor Devoradora</p></div>
+      </li>
+      <li>
+        <img src="img/fase-santuario-partido.webp" width="1280" height="720" loading="lazy" alt="Cena da fase: um guardião de armadura escura e dourada, em ruínas roxas.">
+        <div><h3><span class="numero"><span class="so-leitor">Fase </span>9</span> Santuário Partido</h3>
+        <p>Sentinelas de armadura vigiam as ruínas.</p>
+        <p class="chefe">Chefe: Guardião do Selo</p></div>
+      </li>
+      <li>
+        <img src="img/fase-coracao-da-ruptura.webp" width="1280" height="720" loading="lazy" alt="Cena da fase: a Lia sozinha diante de uma rachadura de luz, com pedras flutuando.">
+        <div><h3><span class="numero"><span class="so-leitor">Fase </span>10</span> Coração da Ruptura</h3>
+        <p>O chão vira ilhas soltas no ar. Quem espera no fim?</p>
+        <p class="chefe">Chefe: ???</p></div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="niveis" aria-labelledby="t-niveis">
+  <h2 id="t-niveis">Cinco dificuldades, e não é só mais vida</h2>
+  <ol>
+    <li><div><h3>Normal</h3><p>As duas primeiras fases ensinam a jogar.</p></div></li>
+    <li><div><h3>Difícil</h3><p>Aparece o primeiro monstro de elite.</p></div></li>
+    <li><div><h3>Perigosa</h3><p>Os monstros cercam você pelos dois lados.</p></div></li>
+    <li><div><h3>Heroica</h3><p>Mais monstros atacam ao mesmo tempo.</p></div></li>
+    <li><div><h3>Lendária</h3><p>O chefe emenda golpes muito mais vezes, e mais monstros atiram juntos.</p></div></li>
+  </ol>
+  <p class="grupo">Dá para ir sozinho ou chamar até dois amigos. Com mais gente na fase, vêm mais monstros.</p>
+</section>
+
+<section class="mascotes" aria-labelledby="t-mascotes">
+  <h2 id="t-mascotes">Um mascote para cada fase</h2>
+  <p class="intro">Eles seguem você e ajudam na luta. Aqui estão nove. O décimo você descobre jogando.</p>
+  <ul class="fila">
+    <li><img src="img/pet-mini_slime.webp" width="150" height="150" loading="lazy" alt="">Mini Slime</li>
+    <li><img src="img/pet-mini_guaxinim.webp" width="150" height="150" loading="lazy" alt="">Mini Guaxinim</li>
+    <li><img src="img/pet-mini_cogumelo.webp" width="150" height="150" loading="lazy" alt="">Mini Cogumelo</li>
+    <li><img src="img/pet-besouro.webp" width="150" height="150" loading="lazy" alt="">Besouro</li>
+    <li><img src="img/pet-mini_carvalhao.webp" width="150" height="150" loading="lazy" alt="">Mini Carvalhão</li>
+    <li><img src="img/pet-mini_golem.webp" width="150" height="150" loading="lazy" alt="">Mini Golem</li>
+    <li><img src="img/pet-espirito.webp" width="150" height="150" loading="lazy" alt="">Espírito</li>
+    <li><img src="img/pet-broto.webp" width="150" height="150" loading="lazy" alt="">Broto mágico</li>
+    <li><img src="img/pet-sentinela.webp" width="150" height="150" loading="lazy" alt="">Sentinela</li>
+    <li class="segredo"><span aria-hidden="true">?</span>Surpresa</li>
+  </ul>
+</section>
+
+<section class="crescer" aria-labelledby="t-crescer">
+  <h2 id="t-crescer">Fique forte do seu jeito</h2>
+  <div class="duas">
+    <div class="forja">
+      <h3>Forja</h3>
+      <p>Toda peça feita na forja nasce comum e sobe uma raridade por vez. Não tem sorteio nem falha: juntou o material e as moedas do jogo, fez.</p>
+      <p>Mascotes iguais também se juntam ali. A cada passo eles ganham um enfeite novo.</p>
+      <ol class="raridades">
+        <li class="r1"><img src="img/raro-1.webp" width="150" height="170" loading="lazy" alt="Mini Guaxinim sem enfeite">Comum</li>
+        <li class="r2"><img src="img/raro-2.webp" width="150" height="170" loading="lazy" alt="Mini Guaxinim com laço verde">Incomum</li>
+        <li class="r3"><img src="img/raro-3.webp" width="150" height="170" loading="lazy" alt="Mini Guaxinim com laço e coleira azuis">Raro</li>
+        <li class="r4"><img src="img/raro-4.webp" width="150" height="170" loading="lazy" alt="Mini Guaxinim com laço e capa roxos">Épico</li>
+        <li class="r5"><img src="img/raro-5.webp" width="150" height="170" loading="lazy" alt="Mini Guaxinim com coroa, capa e asas douradas">Lendário</li>
+      </ol>
+    </div>
+    <div class="arvore">
+      <h3>Árvore de talentos</h3>
+      <p>Cada nível dá um ponto, e são 72 talentos para escolher. Antes de gastar, você assiste a uma cena curta com o efeito. Mudou de ideia? Refazer é grátis.</p>
+      <dl>
+        <div><dt>Habilidades</dt><dd>Mudam o Refrão, o Vai e Volta e o Coro.</dd></div>
+        <div><dt>Combos</dt><dd>Melhoram as flechas e o chute.</dd></div>
+        <div><dt>Passivas</dt><dd>Ajudam na esquiva, na sequência de acertos e quando a vida está no fim.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="aparelhos" aria-labelledby="t-aparelhos">
+  <h2 id="t-aparelhos">No PC, no celular ou no controle</h2>
+  <div class="tabela">
+  <table>
+    <thead><tr><th scope="col">Para</th><th scope="col">PC</th><th scope="col">Celular</th><th scope="col">Controle</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Andar</th><td><kbd>A</kbd> <kbd>D</kbd> ou setas</td><td>Dedo no lado esquerdo</td><td>Alavanca esquerda</td></tr>
+      <tr><th scope="row">Atirar</th><td><kbd>Z</kbd> ou clique</td><td>Botão Atirar</td><td><kbd>X</kbd></td></tr>
+      <tr><th scope="row">Pular</th><td><kbd>Espaço</kbd></td><td>Botão Pulo</td><td><kbd>A</kbd></td></tr>
+      <tr><th scope="row">Esquivar</th><td><kbd>X</kbd></td><td>Botão Corre</td><td><kbd>B</kbd></td></tr>
+      <tr><th scope="row">Habilidades</th><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Três botões à direita</td><td><kbd>Y</kbd> <kbd>RB</kbd> <kbd>RT</kbd></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>No PC, dá para trocar as teclas nas configurações.</p>
+</section>
+
+</main>
+
+<footer>
+  <p class="fim">Re:Aria está em desenvolvimento. Em breve no Roblox.</p>
+  <p>As imagens são do jogo em desenvolvimento e podem mudar. Projeto independente, sem ligação com a Roblox Corporation.</p>
+</footer>
+</body>
+</html>

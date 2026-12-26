@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-10 -14 476 128" role="img" aria-label="Re:Aria">
+<defs>
+<linearGradient id="l" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="8" y2="100"><stop offset=".56" stop-color="#f6fbf8"/><stop offset=".56" stop-color="#a9dfe6"/></linearGradient>
+<g id="n" fill-rule="evenodd">
+<path d="M0 0H52L72 20V44L56 60 76 100H46L32 66H28V100H0ZM28 22H40L46 28V38L40 44H28Z"/>
+<path transform="translate(82)" d="M16 30H52L68 46V74H27V80H64V100H16L0 84V46ZM27 50H42V58H27Z"/>
+<path transform="translate(204)" d="M30 0H58L88 100H58L53 82H35L30 100H0ZM44 30 50 60H38Z"/>
+<path transform="translate(298)" d="M0 30H26V40L36 30H52V56H36L28 64V100H0Z"/>
+<path transform="translate(356)" d="M0 40H26V100H0Z"/>
+</g>
+<path id="a" fill-rule="evenodd" d="M8 30H50L66 46V100H14L0 86V70L12 58H39V52H8ZM27 74H39V82H27Z"/>
+<g id="d"><path d="M176 32 194 50 176 68 158 50Z"/><path d="M176 66 194 84 176 102 158 84Z"/><path d="M369 -2 385 14 369 30 353 14Z"/></g>
+</defs>
+<g stroke="#0b0f1c" stroke-width="16" stroke-linejoin="miter" stroke-miterlimit="3" fill="#0b0f1c"><use href="#n"/><use href="#a" x="390"/><use href="#d"/></g>
+<g fill="url(#l)"><use href="#n"/><use href="#a" x="390"/></g>
+<use href="#d" fill="#3fdcf0"/>
+<path fill="#fff" d="M176 32 194 50H158ZM176 66 194 84H158ZM369-2 385 14H353Z" opacity=".55"/>
+</svg>
